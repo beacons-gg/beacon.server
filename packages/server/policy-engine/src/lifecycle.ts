@@ -40,7 +40,8 @@ export function getClaimed(state: Record<string, unknown>): string[] {
 }
 
 /**
- * The room's reaction ledger (`doc/spec/room-operation.md` §9.6): append-only, written only by
+ * The room's reaction ledger (`doc/spec/room-operation.md` §9.6): append-only unless the policy sets
+ * `ops.react.ttl` (expired entries are pruned and a repeat refreshes `at`), written only by
  * `react`. Defensive like every state reader: anything that is not an array reads as none.
  */
 export function getReactions(state: Record<string, unknown>): Reaction[] {
@@ -84,7 +85,7 @@ export function grantRulesOf(policy: Policy): GrantRule[] {
 }
 
 /**
- * The most entries ONE op's own append-only state ledger may hold, whatever a (client-authored)
+ * The most entries ONE op's own state ledger may hold, whatever a (client-authored)
  * policy asks for in `ops.<op>.max`. The number is set by how a room is stored, not by taste: a
  * room persists and re-parses as a single JSON blob on **every** op it takes, so an unbounded
  * ledger would tax `take`, `contribute` and the lifecycle tick for reactions none of them read.
@@ -101,7 +102,7 @@ export function grantRulesOf(policy: Policy): GrantRule[] {
 export const MAX_OP_LEDGER = 500;
 
 /**
- * The ops that keep their OWN append-only ledger in room state, and the state key each one writes.
+ * The ops that keep their OWN ledger in room state, and the state key each one writes.
  * One entry is the whole declaration: it is what makes `ops.<op>.max` meaningful (the place
  * boundary refuses the bound on any op not named here), and the ledger's key joins
  * {@link RESERVED_STATE_KEYS} below by derivation rather than by a second hand-written string.

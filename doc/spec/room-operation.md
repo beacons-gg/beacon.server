@@ -376,8 +376,18 @@ The relay is in memory. A restart forgets every scout until its owner reports ag
   draws once per pool. Granted items return in `result.granted` and as `itemGranted` deltas.
 - **`collect`** does nothing itself. The op exists to trigger grant rules and can repeat.
 - **`react`** appends a small gesture to the room's `reactions` ledger, one per player per target.
-  The rule's `max` bounds the ledger. A react has its own per-DID budget inside the player budget:
+  The target must be in the room: an item in `contents` or a pool, or a contributor's DID. The
+  rule's `max` bounds the ledger. A repeat of the same kind changes nothing, and another kind on the
+  same target is refused `full`. A react has its own per-DID budget inside the player budget:
   `BEACON_REACT_RATE_LIMIT_MAX` (default 60) per minute.
+- **`ops.react.ttl`** makes reactions expire. An entry whose `at` is `ttl` or more in the past no
+  longer counts: the player may react to that target again, and the entry's slot under `max` is
+  free. The next react drops expired entries from state. A `ttl` turns a repeat of the same kind
+  into a refresh: the entry keeps its `unique`, takes a new `at` and sends `reactionRefreshed`. A refresh is a write and bumps the room's version.
+  A refresh on a
+  target that left the room is refused `gone`. Nothing expires between writes, so a reader leaves
+  out entries whose `at + ttl` has passed. A server that takes `ttl` advertises `policy:ops.ttl`,
+  and placement refuses a `ttl` on an op that keeps no ledger.
 
 ## 10. The live channel
 
@@ -398,7 +408,8 @@ room gets a socket, and so does the map. Each socket receives ordered deltas:
 ```
 
 - The change types are `itemAdded`, `itemRemoved`, `itemClaimed`, `itemGranted`, `phaseChanged`,
-  `derivedUpdated`, `reactionAdded` and `closed`. An `itemRemoved` item left custody. An
+  `derivedUpdated`, `reactionAdded`, `reactionRefreshed` and `closed`. A `reactionRefreshed`
+  carries the whole reaction with its new `at`, and a viewer replaces the entry with that `unique`. An `itemRemoved` item left custody. An
   `itemClaimed` item stays in the frozen contents.
 - Events are ordered by `version`. A client that missed events reads the room again and
   resynchronizes.

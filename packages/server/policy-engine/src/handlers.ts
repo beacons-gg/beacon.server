@@ -2,6 +2,7 @@ import { accepts, withinCapacity, type AcceptCandidate } from "@beaconsgg/jsonlo
 import { verifyItemProvenance } from "@beaconsgg/identity";
 import {
   opaqueItemSchema,
+  parseDuration,
   reactParamsSchema,
   type DidKey,
   type OpaqueItem,
@@ -316,12 +317,18 @@ export function handleCollect(ctx: OpContext): HandlerResult {
  *     contributor's DID. Reacting into the void is `gone`, the same code a vanished item gets from
  *     `take` — the client picked the target off a render, so a miss means it left the room.
  *
- * The ledger is append-only ACROSS REMOVALS too, deliberately: nothing prunes an entry when its
+ * Without a ttl the ledger is append-only ACROSS REMOVALS too, deliberately: nothing prunes an entry when its
  * target leaves the room (`take` drops an item from `contents` outright), so a reaction to a taken
  * item keeps its slot and keeps that `(actor, target)` pair spent. That is the engine's whole
  * story: a reader filters dangling targets at RENDER, and a room type whose contents churn by
  * design (the jar) should weigh that before it declares `ops.react`. A capsule freezes its
  * contents, so it never meets this.
+ *
+ * `ops.react.ttl` is the opt-in exception. An entry older than the ttl is expired: it frees its
+ * `(actor, target)` pair and its slot under `max`, and the next react drops it from state. A repeat
+ * of the same kind refreshes the entry's `at` and keeps its id, broadcast as `reactionRefreshed`,
+ * so a "who is here" count can run on heartbeats. Nothing expires between writes: a reader drops
+ * entries whose `at + ttl` has passed, as it filters dangling targets.
  *
  * The checks run cheapest-first, the convention `handleAdd` sets ("capacity first"): the two O(1)
  * reads answer before the scan over contents and pools, so hammering a full room stays cheap and a
@@ -338,15 +345,33 @@ export function handleReact(ctx: OpContext): HandlerResult {
   if (!parsed.success) return paramsRefusal(parsed.error);
   const { target, kind } = parsed.data;
 
+  // With `ops.react.ttl`, an entry counts until `at + ttl`. An expired entry no longer holds its
+  // `(actor, target)` pair or its slot under `max`, and this write drops it. Without a ttl every
+  // entry counts forever: the append-only ledger described above.
+  const rule = ctx.room.policy.ops[ctx.env.op];
+  const ttlSec = rule?.ttl === undefined ? undefined : parseDuration(rule.ttl);
+  const stored = getReactions(ctx.room.state);
+  const reactions =
+    ttlSec === undefined ? stored : stored.filter((r) => r.at + ttlSec > ctx.nowSec);
+
   // Already reacted to this target? Idempotent when it is the same kind, refused when it is another
-  // — checked before everything else so a retry stays a no-op even on a full room, or after the
-  // target has left.
-  const reactions = getReactions(ctx.room.state);
+  // — checked before the ledger bound, so a repeat never meets `full`. Without a ttl the repeat also
+  // stays a no-op after the target has left. With a ttl the repeat is a heartbeat, and a heartbeat
+  // needs its target in the room.
   const mine = reactions.find((r) => r.by === ctx.actor && r.target === target);
   if (mine) {
-    if (mine.kind === kind) {
-      // Nothing changed, so nothing is written: a double tap answers with the original id off the
-      // unchanged room rather than re-persisting it at the room's next version.
+    if (mine.kind !== kind) {
+      // `full` for both bounds, per the design decision. The client can tell the two apart without
+      // a code of its own — it is rendering the ledger that holds its own reaction — and a new
+      // ErrorCode would widen the protocol's shared rejection vocabulary for one op.
+      return { ok: false, error: "full", message: "already reacted to this target" };
+    }
+    // A heartbeat on a target that left the room is `gone`, as a new reaction would be.
+    if (ttlSec !== undefined && !holdsTarget(ctx.room, target)) return { ok: false, error: "gone" };
+    // Without a ttl, or within the same second, nothing changed, so nothing is written: a double
+    // tap answers with the original id off the unchanged room rather than re-persisting it at the
+    // room's next version.
+    if (ttlSec === undefined || (mine.at === ctx.nowSec && reactions.length === stored.length)) {
       return {
         ok: true,
         state: ctx.room.state,
@@ -355,24 +380,26 @@ export function handleReact(ctx: OpContext): HandlerResult {
         noop: true,
       };
     }
-    // `full` for both bounds, per the design decision. The client can tell the two apart without a
-    // code of its own — it is rendering the ledger that holds its own reaction — and a new
-    // ErrorCode would widen the protocol's shared rejection vocabulary for one op.
-    return { ok: false, error: "full", message: "already reacted to this target" };
+    // With a ttl, a repeat is a heartbeat: the entry keeps its id and takes the engine's clock. A
+    // retry of the same op never gets here, because the engine answers a seen nonce from its
+    // record. A heartbeat is a real write, so it bumps the room's version like any other op.
+    const refreshed: Reaction = { ...mine, at: ctx.nowSec };
+    return {
+      ok: true,
+      state: {
+        ...ctx.room.state,
+        reactions: reactions.map((r) => (r === mine ? refreshed : r)),
+      },
+      result: { reaction: mine.unique },
+      changes: [{ type: "reactionRefreshed", reaction: refreshed }],
+    };
   }
 
-  if (reactions.length >= (ctx.room.policy.ops[ctx.env.op]?.max ?? MAX_OP_LEDGER)) {
+  if (reactions.length >= (rule?.max ?? MAX_OP_LEDGER)) {
     return { ok: false, error: "full", message: "this room has taken all the reactions it holds" };
   }
 
-  // A DID target answers from the contributor ledger in one lookup; only an item target pays the
-  // scan. `hasOwn`, not `in`: `target` is an untrusted string, and `"toString" in {}` is true.
-  if (
-    !Object.hasOwn(getContributors(ctx.room.state), target) &&
-    !findItem(ctx.room, target, { granted: true })
-  ) {
-    return { ok: false, error: "gone" };
-  }
+  if (!holdsTarget(ctx.room, target)) return { ok: false, error: "gone" };
 
   // The op's nonce is the reaction's id: already a per-op ULID the engine dedupes on, so a replay
   // can't mint a second id for the same gesture. `at` is the engine's clock, never the client's.
@@ -385,10 +412,23 @@ export function handleReact(ctx: OpContext): HandlerResult {
   };
 }
 
+/**
+ * Whether a reaction `target` is in the room now: a recorded contributor's DID, or an item
+ * `unique` in `contents` or a grant pool. A DID answers from the contributor ledger in one lookup;
+ * only an item target pays the scan. `hasOwn`, not `in`: `target` is an untrusted string, and
+ * `"toString" in {}` is true.
+ */
+function holdsTarget(room: Room, target: string): boolean {
+  return (
+    Object.hasOwn(getContributors(room.state), target) ||
+    findItem(room, target, { granted: true }) !== undefined
+  );
+}
+
 export const READ_ONLY_OPS: ReadonlySet<string> = new Set(["list"]);
 
 /**
- * Ops that write ONLY their own append-only ledger — they feed no `derived` formula and change
+ * Ops that write ONLY their own ledger — they feed no `derived` formula and change
  * nothing an object summary shows (count, capacity, phase, media). The engine skips the derived
  * recompute and its delta for these, and the server skips the map upsert: a reaction is the first
  * op a player fires at tap frequency, and without this one tap would fan a no-change
