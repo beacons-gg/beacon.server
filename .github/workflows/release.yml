@@ -275,5 +275,7 @@ jobs:
           prerelease=""
           if [ "$PRERELEASE" = true ]; then prerelease="--prerelease"; fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$TAG" --generate-notes $prerelease openapi.json
+            --title "$TAG" --generate-notes $prerelease \
+            --notes "What a game notices in each release, by the first version that has it: https://beacons.gg/docs/versions" \
+            openapi.json
           echo "released $TAG: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
