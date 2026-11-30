@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "[S] server-only: the Atlas volume format \u2014 the contract between Cartographer's publisher and every consumer. Types, the tile layout, the hash spelling, manifest signature verification, and the consumer's sourceId derivation. See apps/atlas/doc/spec/volume-format.md.",
+  "description": "[S] server-only: the Atlas volume format — the contract between Cartographer's publisher and every consumer. Types, the tile layout, the hash spelling, manifest signature verification, and the consumer's sourceId derivation. See apps/atlas/doc/spec/volume-format.md.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -22,19 +22,19 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@beaconsgg/geo": "^1.1.0",
-    "@beaconsgg/identity": "^1.1.0",
+    "@beaconsgg/geo": "^1.2.0",
+    "@beaconsgg/identity": "^1.2.0",
     "@beaconsgg/place-taxonomy": "workspace:*",
-    "@beaconsgg/protocol-types": "^1.1.0",
+    "@beaconsgg/protocol-types": "^1.2.0",
     "yauzl": "catalog:"
   },
   "devDependencies": {
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@types/node": "catalog:",
     "@types/yauzl": "catalog:",
-    "typescript": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "vitest": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

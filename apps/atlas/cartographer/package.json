@@ -14,11 +14,11 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1086.0",
     "@beaconsgg/atlas-volume": "workspace:*",
-    "@beaconsgg/geo": "^1.1.0",
-    "@beaconsgg/identity": "^1.1.0",
+    "@beaconsgg/geo": "^1.2.0",
+    "@beaconsgg/identity": "^1.2.0",
     "@beaconsgg/image-encode": "workspace:*",
     "@beaconsgg/place-taxonomy": "workspace:*",
-    "@beaconsgg/protocol-types": "^1.1.0",
+    "@beaconsgg/protocol-types": "^1.2.0",
     "@beaconsgg/wikimedia": "workspace:*",
     "maplibre-gl": "^5.24.0",
     "pg": "catalog:",
@@ -26,13 +26,13 @@
     "yazl": "catalog:"
   },
   "devDependencies": {
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
-    "typescript": "catalog:",
-    "@vitest/coverage-v8": "catalog:",
-    "vitest": "catalog:",
     "@types/yazl": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

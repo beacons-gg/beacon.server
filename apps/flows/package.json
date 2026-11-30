@@ -30,24 +30,24 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@beaconsgg/client-sdk": "^1.1.0",
-    "@beaconsgg/geo": "^1.1.0",
-    "@beaconsgg/identity": "^1.1.0",
-    "@beaconsgg/protocol-types": "^1.1.0",
+    "@beaconsgg/client-sdk": "^1.2.0",
+    "@beaconsgg/geo": "^1.2.0",
+    "@beaconsgg/identity": "^1.2.0",
+    "@beaconsgg/protocol-types": "^1.2.0",
     "semver": "^7.8.5",
     "socket.io-client": "^4.8.3",
     "ulid": "catalog:"
   },
   "devDependencies": {
     "@beaconsgg/server-app": "workspace:*",
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "@types/semver": "^7.7.1",
     "@vitest/coverage-v8": "catalog:",
     "pg": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "vitest": "catalog:"
   }
 }

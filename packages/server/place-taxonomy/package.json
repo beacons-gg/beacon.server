@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "[S] server-only: the OSM tag -> place taxonomy mapping and the derived category/subcategory vocabulary \u2014 the one classifier the server and Cartographer both run.",
+  "description": "[S] server-only: the OSM tag -> place taxonomy mapping and the derived category/subcategory vocabulary — the one classifier the server and Cartographer both run.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -22,14 +22,14 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@beaconsgg/protocol-types": "^1.1.0"
+    "@beaconsgg/protocol-types": "^1.2.0"
   },
   "devDependencies": {
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@types/node": "catalog:",
-    "typescript": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "vitest": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

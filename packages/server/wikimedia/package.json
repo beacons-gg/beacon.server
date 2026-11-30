@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "[S] server-only: the paced, maxlag-honouring Wikimedia/Wikidata read client \u2014 articles, Commons license checks, and the Wikidata concordance \u2014 shared by the operator-side Atlas jobs.",
+  "description": "[S] server-only: the paced, maxlag-honouring Wikimedia/Wikidata read client — articles, Commons license checks, and the Wikidata concordance — shared by the operator-side Atlas jobs.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -25,11 +25,11 @@
     "@beaconsgg/place-taxonomy": "workspace:*"
   },
   "devDependencies": {
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@types/node": "catalog:",
-    "typescript": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "vitest": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
