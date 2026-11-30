@@ -371,4 +371,119 @@ describe("PolicyEngine — react (room-operation.md §9.6)", () => {
     const applied = await engine.applyOp(op(alice, "react", { target: "m1", kind: "love" }));
     expect(applied.result).toMatchObject({ ok: false, error: "denied" });
   });
+
+  describe("ops.react.ttl", () => {
+    const TTL_POLICY = reactPolicy({
+      ops: { contribute: { role: "public" }, react: { role: "contributor", max: 3, ttl: "1m" } },
+    });
+    let clock: number;
+
+    beforeEach(() => {
+      clock = Date.now();
+      engine = new PolicyEngine(new InMemoryStore(), { now: () => clock });
+    });
+
+    it("refreshes `at` on a repeat, keeps the id and broadcasts reactionRefreshed", async () => {
+      await place(TTL_POLICY);
+      await contribute(alice, "m1");
+      const first = await engine.applyOp(op(alice, "react", { target: "m1", kind: "here" }));
+      const at = reactionsOf(first.room)[0]!.at;
+
+      clock += 30_000;
+      const again = await engine.applyOp(op(alice, "react", { target: "m1", kind: "here" }));
+
+      expect(again.result.ok).toBe(true);
+      const [entry] = reactionsOf(again.room);
+      expect(reactionsOf(again.room)).toHaveLength(1);
+      expect(entry?.unique).toBe(resultOf(first.result)["reaction"]);
+      expect(entry?.at).toBe(at + 30);
+      expect(again.changes).toEqual([{ type: "reactionRefreshed", reaction: entry }]);
+      expect(versionOf(again.result)).toBe(versionOf(first.result) + 1);
+    });
+
+    it("answers a retry of the same op from the record, without refreshing again", async () => {
+      await place(TTL_POLICY);
+      await contribute(alice, "m1");
+      const envelope = op(alice, "react", { target: "m1", kind: "here" });
+      const first = await engine.applyOp(envelope);
+      clock += 30_000;
+      const retry = await engine.applyOp(envelope);
+      expect(retry.replayed).toBe(true);
+      expect(reactionsOf(retry.room)[0]?.at).toBe(reactionsOf(first.room)[0]?.at);
+    });
+
+    it("stops counting an expired reaction: its slot and its pair are free, and the write drops it", async () => {
+      await place(TTL_POLICY);
+      await contribute(alice, "m1");
+      await contribute(bob, "m2");
+      await engine.applyOp(op(alice, "react", { target: "m1", kind: "here" }));
+      await engine.applyOp(op(alice, "react", { target: "m2", kind: "here" }));
+      await engine.applyOp(op(bob, "react", { target: "m1", kind: "here" }));
+      // The ledger is at `max` (3).
+      const full = await engine.applyOp(op(bob, "react", { target: "m2", kind: "here" }));
+      expect(full.result).toMatchObject({ ok: false, error: "full" });
+
+      clock += 61_000;
+      // Alice's expired "here" on m1 no longer holds the pair, so another kind is a new reaction.
+      const fresh = await engine.applyOp(op(alice, "react", { target: "m1", kind: "leaving" }));
+      expect(fresh.result.ok).toBe(true);
+      expect(reactionsOf(fresh.room)).toEqual([
+        expect.objectContaining({ by: alice.account.did, target: "m1", kind: "leaving" }),
+      ]);
+    });
+
+    it("prunes only the expired entries: a live one stays, and a freed slot takes a new target", async () => {
+      await place(TTL_POLICY);
+      await contribute(alice, "m1");
+      await contribute(bob, "m2");
+      await engine.applyOp(op(alice, "react", { target: "m1", kind: "here" }));
+      await engine.applyOp(op(alice, "react", { target: "m2", kind: "here" }));
+      clock += 40_000;
+      await engine.applyOp(op(bob, "react", { target: "m1", kind: "here" })); // at +40 s
+      clock += 30_000; // alice's two are 70 s old and expired; bob's is 30 s old and live
+
+      const fresh = await engine.applyOp(op(bob, "react", { target: "m2", kind: "here" }));
+      expect(fresh.result.ok).toBe(true);
+      expect(reactionsOf(fresh.room).map((r) => [r.by, r.target])).toEqual([
+        [bob.account.did, "m1"],
+        [bob.account.did, "m2"],
+      ]);
+    });
+
+    it("refuses a heartbeat on a target that left the room with `gone`, in the same second too", async () => {
+      const policy = reactPolicy({
+        ops: {
+          add: { role: "public" },
+          take: { role: "public" },
+          contribute: { role: "public" },
+          react: { role: "public", ttl: "1m" },
+        },
+      });
+      await place(policy);
+      await engine.applyOp(op(bob, "add", { item: token("card") }));
+      await engine.applyOp(op(bob, "add", { item: token("spare") }));
+      await engine.applyOp(op(alice, "react", { target: "card", kind: "here" }));
+      await engine.applyOp(op(bob, "take", { item: "card" }));
+      const sameSecond = await engine.applyOp(op(alice, "react", { target: "card", kind: "here" }));
+      expect(sameSecond.result).toMatchObject({ ok: false, error: "gone" });
+      clock += 10_000;
+      const again = await engine.applyOp(op(alice, "react", { target: "card", kind: "here" }));
+      expect(again.result).toMatchObject({ ok: false, error: "gone" });
+    });
+
+    it("keeps a room without ttl as it was: the repeat changes nothing, and nothing expires", async () => {
+      await place(reactPolicy());
+      await contribute(alice, "m1");
+      const first = await engine.applyOp(op(alice, "react", { target: "m1", kind: "love" }));
+      clock += 240_000; // inside the 5-minute replay window, which signed ops must meet
+      const again = await engine.applyOp(op(alice, "react", { target: "m1", kind: "love" }));
+      expect(again.changes).toEqual([]);
+      expect(reactionsOf(again.room)[0]?.at).toBe(reactionsOf(first.room)[0]?.at);
+    });
+
+    it("refuses a ttl on an op that keeps no ledger, at placement", async () => {
+      const policy = reactPolicy({ ops: { contribute: { role: "public", ttl: "1m" } } });
+      await expect(place(policy)).rejects.toThrow(/ops\.contribute\.ttl is set/);
+    });
+  });
 });

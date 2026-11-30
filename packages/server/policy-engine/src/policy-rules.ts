@@ -60,12 +60,15 @@ export function assertValidPolicyRules(policy: Policy): void {
   // ledger of its own would be accepted and then quietly behave as nothing at all. Neither leaves
   // the client any way to learn its policy was not the one the room got. `OP_LEDGER_KEYS` is the
   // registry of ops that keep one, so the next bounded op needs an entry there and no new wire type.
+  // `ttl` rides the same registry for the same reason: on an op with no ledger it would expire
+  // nothing, and the author would never learn why. Its duration form is the schema's to check.
   for (const [op, rule] of Object.entries(policy.ops)) {
-    if (rule.max === undefined) continue;
-    if (!OP_LEDGER_KEYS.has(op)) {
-      throw new Error(`ops.${op}.max is set, but "${op}" keeps no ledger of its own`);
+    for (const field of ["max", "ttl"] as const) {
+      if (rule[field] !== undefined && !OP_LEDGER_KEYS.has(op)) {
+        throw new Error(`ops.${op}.${field} is set, but "${op}" keeps no ledger of its own`);
+      }
     }
-    if (rule.max > MAX_OP_LEDGER) {
+    if (rule.max !== undefined && rule.max > MAX_OP_LEDGER) {
       throw new Error(`ops.${op}.max ${rule.max} exceeds the engine ceiling of ${MAX_OP_LEDGER}`);
     }
   }

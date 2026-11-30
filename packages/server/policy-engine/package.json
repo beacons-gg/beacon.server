@@ -33,16 +33,16 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@beaconsgg/geo": "^1.1.0",
-    "@beaconsgg/identity": "^1.1.0",
-    "@beaconsgg/jsonlogic-profile": "^1.1.0",
-    "@beaconsgg/protocol-types": "^1.1.0"
+    "@beaconsgg/geo": "^1.2.0",
+    "@beaconsgg/identity": "^1.2.0",
+    "@beaconsgg/jsonlogic-profile": "^1.2.0",
+    "@beaconsgg/protocol-types": "^1.2.0"
   },
   "devDependencies": {
-    "typescript": "catalog:",
+    "@beaconsgg/tsconfig": "^1.2.0",
+    "@beaconsgg/vitest-config": "^1.2.0",
     "@vitest/coverage-v8": "catalog:",
-    "vitest": "catalog:",
-    "@beaconsgg/tsconfig": "^1.1.0",
-    "@beaconsgg/vitest-config": "^1.1.0"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
