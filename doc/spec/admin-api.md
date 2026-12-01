@@ -19,6 +19,7 @@ Checked against Beacon 0.3.
   - media review;
   - the runtime settings;
   - backup and restore;
+  - the news feed;
   - the places curation routes ([places](places.md) §6.3).
 
 ## 1. Authorization: signed requests only
@@ -125,7 +126,9 @@ room event and the `roomGone` map delta, and an op that races the removal gets `
 routes answer `{ removed }`, which is `false` when the target didn't exist.
 
 A removed media object comes back if someone uploads the same bytes, since the address is the hash.
-Blocking the owner is the remedy for repeated abuse.
+Blocking the owner is the remedy for repeated abuse. The server never removes an image that a news
+post shows (§7), current or expired. `admin.media.remove` answers `400 invalid` for one, and the
+message names the post. Edit or remove the post first.
 
 ### Blocklist
 
@@ -283,6 +286,70 @@ live server moves off `open` without shutting out its players.
 The list is a durable table (`access_members`) behind an in-memory cache, so the check on each write
 is a map lookup. An admin can manage the list at any level and so build it before closing the
 server.
+
+## 7. News
+
+Operators post news that games, feed readers and the server's home page show. A post has a `title`
+and a one-line `summary` above a Markdown `body`. The `kind` is one of `news`, `event`,
+`maintenance`, `shutdown` and `rules`. A `pinned` post stays at the top of the feed. An optional
+`until` takes the post out of the feed, and an optional `games` list of slugs keeps it to those
+games. The bounds and the Markdown subset are beacon.core's (`NewsPost` and `parseNews`).
+
+### The admin routes
+
+| Route                | Op                  | Does                                                        |
+| -------------------- | ------------------- | ----------------------------------------------------------- |
+| `/admin/news/post`   | `admin.news.post`   | publishes a post at once and answers `{ post }`             |
+| `/admin/news/update` | `admin.news.update` | replaces post `{id}`'s content whole and answers `{ post }` |
+| `/admin/news/remove` | `admin.news.remove` | removes post `{id}` and answers `{ removed }`               |
+| `/admin/news/fetch`  | `admin.news.fetch`  | lists every post newest first, expired ones included        |
+
+A new post's id is its envelope's nonce (a ULID), so a retried envelope answers the same post. An
+update keeps `publishedAt` and moves `updatedAt`. An update of an unknown id answers `400 invalid`.
+The server stores `until` in UTC.
+
+A body shows an image with `![alt](media:<hash>)`, where `<hash>` is in this server's media store.
+The server refuses a write with `400 invalid` in these cases:
+
+- the body shows more than 10 images;
+- the write adds an image while media is off;
+- a hash the write adds is not an image in the media store with its bytes. The message names the
+  hash.
+
+An update may keep the images the post already showed, so an operator can still edit a post after
+media went off. A post written while media was on keeps its text when media goes off. Each image
+then shows its alt text.
+
+### The public reads
+
+| Route                  | Answers                                                              |
+| ---------------------- | -------------------------------------------------------------------- |
+| `GET /server/news`     | the current posts as a `NewsFeed`, signed by the server key          |
+| `GET /server/news.xml` | the same posts for every game as RSS 2.0, each body rendered to HTML |
+
+The feed holds at most 100 posts whose `until` hasn't passed. Pinned posts come first and then the
+newest. `?game=<slug>` on `GET /server/news` leaves out the posts meant for other games, and a
+malformed slug answers `400 invalid`. Both routes send an `ETag` and answer `304` to a matching
+`If-None-Match`. The JSON feed's tag is weak, since each signing gives the body a new `updated` and
+`proof`. The server renders each answer once and keeps it until a post changes or expires.
+
+The RSS gives each image an absolute URL on this server. The home page shows every pinned post and
+the latest 3 others in full, and lists every other current post by its title. Each post sits under
+the anchor `#news-<id>`, which is its RSS item's `<link>`. While the home page is off an item has
+no link, and the channel links to the feed itself. The server lists `news` in its descriptor's `capabilities`.
+
+A game verifies the feed with `verifyNews` from `@beaconsgg/identity`, then checks that `key` is the
+server's key. `client.fetchNews` does both.
+
+### The live event
+
+The live channel's default namespace carries a `news` event when a post is published or updated: the
+post without its body (`NewsNotice`). A socket that named a game in its handshake hears the posts
+for every game and the posts for its own game. A socket that named no game hears every post. An
+update of an expired post sends no event.
+
+The posts are a durable table (`news_posts`) behind an in-memory cache, so a feed read never queries
+the database. A backup carries the table.
 
 ## 9. What the admin surface does not do
 

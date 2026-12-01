@@ -14,6 +14,8 @@ import type { MailboxStore } from "./mailbox-store";
 import { PgMailboxStore } from "./mailbox.pg.store";
 import type { MediaStore } from "./media-store";
 import { PgMediaStore } from "./media.pg.store";
+import type { NewsStore } from "./news-store";
+import { PgNewsStore } from "./news.pg.store";
 import type { NonceStore } from "./nonce-store";
 import { PgNonceStore } from "./nonce.pg.store";
 import { migrate } from "./pg.migrations";
@@ -47,6 +49,8 @@ export interface StoreBundle {
   blocklist: BlocklistStore;
   /** The member list a non-open server takes writes from (`0030_access`). */
   access: AccessStore;
+  /** The server's news posts (`0031_news`). */
+  news: NewsStore;
   settings: SettingsStore;
   /** The job log for backup and restore runs (`0026_backup_runs`). */
   backupRuns: BackupRunStore;
@@ -76,9 +80,9 @@ function stopOnLostLock(reason: Error): never {
 }
 
 /**
- * Build the custody stores from config: all nine (room, profile, mailbox, media, nonce, the geocode
- * cache, the places dataset, the blocklist and the settings table) on the Postgres at
- * `BEACON_DATABASE_URL`, which `loadConfig` has already refused to start without.
+ * Build the custody stores from config (room, profile, mailbox, media, nonce, geocode cache, the
+ * places dataset, the blocklist, the member list, the news feed and the settings table) on the
+ * Postgres at `BEACON_DATABASE_URL`, which `loadConfig` has already refused to start without.
  *
  * It first waits for the database to accept a connection (`db-ready.ts`), for a Postgres that is
  * still starting. Then it takes the writer lock (`writer-lock.ts`, `BEACON_WRITER_LOCK_WAIT_MS`):
@@ -135,6 +139,7 @@ export async function createStores(
       places: new PgPlaceStore(pool),
       blocklist: new PgBlocklistStore(pool),
       access: new PgAccessStore(pool),
+      news: new PgNewsStore(pool),
       settings: new PgSettingsStore(pool),
       backupRuns: new PgBackupRunStore(pool),
       connections: pool,

@@ -32,6 +32,7 @@ import {
   type MediaStore,
   toMediaListPage,
 } from "../stores/media-store";
+import type { NewsStore, StoredNewsPost } from "../stores/news-store";
 import type { NonceKey, NonceStore } from "../stores/nonce-store";
 import type { ProfileStore } from "../stores/profile-store";
 import {
@@ -62,6 +63,28 @@ export class MemoryAccessStore implements AccessStore {
     return Promise.resolve(
       [...this.byDid.values()].sort((a, b) => cmp(a.did, b.did)).map((e) => ({ ...e })),
     );
+  }
+}
+
+/** A copy of a post, its `games` list copied too, as a database row read back would be. */
+const copyPost = (p: StoredNewsPost): StoredNewsPost => ({
+  ...p,
+  ...(p.games !== undefined ? { games: [...p.games] } : {}),
+});
+
+/** In-memory {@link NewsStore}, by id in byte order as the interface says. */
+export class MemoryNewsStore implements NewsStore {
+  private readonly byId = new Map<string, StoredNewsPost>();
+
+  put(post: StoredNewsPost): Promise<void> {
+    this.byId.set(post.id, copyPost(post));
+    return Promise.resolve();
+  }
+  remove(id: string): Promise<boolean> {
+    return Promise.resolve(this.byId.delete(id));
+  }
+  all(): Promise<StoredNewsPost[]> {
+    return Promise.resolve([...this.byId.values()].sort((a, b) => cmp(a.id, b.id)).map(copyPost));
   }
 }
 

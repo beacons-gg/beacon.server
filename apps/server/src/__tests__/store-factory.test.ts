@@ -109,6 +109,7 @@ describe("createStores", () => {
           "geocodeCache",
           "mailbox",
           "media",
+          "news",
           "nonces",
           "places",
           "profiles",

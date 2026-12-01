@@ -49,6 +49,9 @@ import { MailboxService, mailboxConfigFrom } from "./mailbox/mailbox.service";
 import { MediaController } from "./media/media.controller";
 import { type MediaBlobStore, MEDIA_BLOB, createMediaBlob } from "./media/media-blob";
 import { MediaService, mediaConfigFrom } from "./media/media.service";
+import { NewsAdminController } from "./news/news-admin.controller";
+import { NewsController } from "./news/news.controller";
+import { NewsService } from "./news/news.service";
 import { ProfilesController } from "./profiles/profiles.controller";
 import { ProfilesService } from "./profiles/profiles.service";
 import { RoomsController } from "./rooms/rooms.controller";
@@ -76,6 +79,7 @@ import type { BlocklistStore } from "./stores/blocklist-store";
 import type { GeocodeCacheStore } from "./stores/geocode-cache-store";
 import type { MailboxStore } from "./stores/mailbox-store";
 import type { MediaStore } from "./stores/media-store";
+import type { NewsStore } from "./stores/news-store";
 import type { NonceStore } from "./stores/nonce-store";
 import type { PlaceStore } from "./stores/place-store";
 import type { ProfileStore } from "./stores/profile-store";
@@ -88,6 +92,7 @@ import {
   GEOCODE_CACHE_STORE,
   MAILBOX_STORE,
   MEDIA_STORE,
+  NEWS_STORE,
   NONCE_STORE,
   PLACE_STORE,
   PROFILE_STORE,
@@ -132,6 +137,8 @@ const RESTART_EXIT_CODE = 75;
     HealthController,
     HomeController,
     AboutController,
+    NewsController,
+    NewsAdminController,
   ],
   providers: [
     // Every HTTP refusal goes out through this, so a code newer than its caller is sent as the one
@@ -282,6 +289,15 @@ const RESTART_EXIT_CODE = 75;
       inject: [MEDIA_STORE, MEDIA_BLOB, SERVER_CONFIG],
     },
     {
+      // The news feed (0031_news, `doc/spec/admin-api.md` §7): a write-through cache over its
+      // store, loaded at boot. Media is what a post's images are checked against, and the rooms
+      // gateway announces a published or updated post on the live channel.
+      provide: NewsService,
+      useFactory: (store: NewsStore, media: MediaService, gateway: RoomsGateway): NewsService =>
+        new NewsService(store, media, gateway),
+      inject: [NEWS_STORE, MediaService, RoomsGateway],
+    },
+    {
       // The server-wide operator allowlist (BEACON_ADMINS) behind the shared AdminGate — one list
       // gates every admin route (`doc/spec/admin-api.md` §2).
       provide: ADMINS,
@@ -378,20 +394,22 @@ const RESTART_EXIT_CODE = 75;
     },
     {
       // The home page a browser gets at `/`: the live config and the descriptor's facts, the store
-      // for readiness, the room counts where the store can give them (the Postgres one), and the
-      // active-place count the console's overview shows.
+      // for readiness, the room counts where the store can give them (the Postgres one), the
+      // active-place count the console's overview shows, and the current news.
       provide: HomeService,
       useFactory: (
         cfg: ServerConfig,
         identity: ServerIdentity,
         store: Store,
         places: PlaceStore,
+        news: NewsService,
       ): HomeService =>
         new HomeService(cfg, () => identity.descriptorFacts(), store, {
           rooms: roomActivityOf(store),
           placeCount: () => places.countActive(),
+          news,
         }),
-      inject: [SERVER_CONFIG, ServerIdentity, STORE, PLACE_STORE],
+      inject: [SERVER_CONFIG, ServerIdentity, STORE, PLACE_STORE, NewsService],
     },
     {
       // Geocode capability: a reverse-geocode provider (Nominatim) over the read-through cache

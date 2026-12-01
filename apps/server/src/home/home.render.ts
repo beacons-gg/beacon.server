@@ -1,5 +1,5 @@
 import { assetUrl } from "./home.files";
-import type { HomeView } from "./home.view";
+import type { HomeNewsItem, HomeView } from "./home.view";
 import { towerSvg } from "./tower";
 
 /**
@@ -52,6 +52,47 @@ function stat(label: string, value: string, note: string, extra = ""): string {
   return `<div class="stat"><dt><span class="glyph" aria-hidden="true"></span>${label}</dt><dd class="v ${extra}">${value}</dd><dd class="n">${note}</dd></div>`;
 }
 
+/** A post's kind, date and games, and whether it is pinned. */
+function postMeta(post: HomeNewsItem): string {
+  const e = escapeHtml;
+  return [
+    ...(post.pinned ? ['<span class="tag gold">pinned</span>'] : []),
+    `<span class="tag">${e(post.kind)}</span>`,
+    `<time datetime="${e(post.date)}">${e(post.date)}</time>`,
+    ...(post.games.length > 0 ? [`<span>for ${post.games.map(e).join(", ")}</span>`] : []),
+  ].join("");
+}
+
+/**
+ * One news post in full. Its text is escaped here, and its body is HTML that beacon.core's
+ * renderer built and escaped, so it goes in as it is.
+ */
+function newsPost(post: HomeNewsItem, html: string): string {
+  const e = escapeHtml;
+  return `<article class="post" id="news-${e(post.id)}"><div class="post-meta">${postMeta(post)}</div><h3>${e(post.title)}</h3><div class="post-body">${html}</div></article>`;
+}
+
+/** One post listed by its title, under the same anchor its RSS item links to. */
+function newsTitle(post: HomeNewsItem): string {
+  const e = escapeHtml;
+  return `<li id="news-${e(post.id)}"><a href="#news-${e(post.id)}">${e(post.title)}</a><span class="post-meta">${postMeta(post)}</span></li>`;
+}
+
+/**
+ * The news section, or nothing when the server has no current posts: the posts with a body in
+ * full, then every other post by its title.
+ */
+function newsSection(news: readonly HomeNewsItem[]): string {
+  if (news.length === 0) return "";
+  const full = news.flatMap((p) => (p.html === undefined ? [] : [newsPost(p, p.html)]));
+  const titles = news.filter((p) => p.html === undefined).map(newsTitle);
+  return `<section class="news" aria-labelledby="news-title">
+  <h2 id="news-title">News <span><a href="/server/news.xml">RSS feed</a></span></h2>
+  ${full.join("\n  ")}
+${titles.length > 0 ? `  <h3 class="gap">Earlier news</h3>\n  <ul class="news-more">${titles.join("")}</ul>\n` : ""}</section>
+`;
+}
+
 export function renderHome(view: HomeView, now = new Date()): string {
   const e = escapeHtml;
   const access = ACCESS[view.accessLevel] ?? { title: view.accessLevel, note: "" };
@@ -86,6 +127,7 @@ ${listed ? "" : '<meta name="robots" content="noindex, nofollow">\n'}<meta prope
 <meta name="theme-color" content="#08080a">
 <link rel="icon" href="${assetUrl("icon.svg")}" type="image/svg+xml">
 <link rel="stylesheet" href="${assetUrl("home.css")}">
+<link rel="alternate" type="application/rss+xml" title="${e(view.name)} news" href="/server/news.xml">
 ${view.mapTiles ? `<link rel="stylesheet" href="${assetUrl("maplibre-gl.css")}">\n` : ""}</head>
 <body>
 <div class="frame"><main class="panel">
@@ -129,7 +171,7 @@ ${view.mapTiles ? `<link rel="stylesheet" href="${assetUrl("maplibre-gl.css")}">
   ${view.places !== undefined ? stat("Places", view.places.toLocaleString("en"), "parks, landmarks and more, for games to use") : ""}
 </dl>
 
-<div class="body">
+${newsSection(view.news)}<div class="body">
   <section class="pane">
     <h2>Coverage <span>${everywhere ? "everywhere" : "where this server serves"}</span></h2>
     ${view.mapTiles ? '<div id="map" class="map" role="img" aria-label="Map of the area this server covers"></div>' : ""}

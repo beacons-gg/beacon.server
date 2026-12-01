@@ -21,6 +21,9 @@ const EXPECTED = new Map<string, string>([
   ["server/descriptor", "DescriptorRateLimitGuard"],
   // Its own bucket too, like the descriptor's.
   ["server/about", "AboutRateLimitGuard"],
+  // And the news feed: games and feed readers poll it, and neither may close the door.
+  ["server/news", "NewsRateLimitGuard"],
+  ["server/news.xml", "NewsRateLimitGuard"],
   // Reference data: no player state, and /geocode proxies an upstream.
   ["geocode", "ReadRateLimitGuard"],
   ["places", "ReadRateLimitGuard"],

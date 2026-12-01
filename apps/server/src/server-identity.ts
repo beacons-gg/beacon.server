@@ -3,10 +3,16 @@ import {
   authorizeDevice,
   createDevice,
   signDescriptor,
+  signNews,
   type Account,
   type Device,
 } from "@beaconsgg/identity";
-import type { DeviceAuthorization, ServerDescriptor } from "@beaconsgg/protocol-types";
+import type {
+  DeviceAuthorization,
+  NewsFeed,
+  NewsPost,
+  ServerDescriptor,
+} from "@beaconsgg/protocol-types";
 import { Inject, Injectable, Logger, Optional, type OnModuleInit } from "@nestjs/common";
 import type { ServerConfig } from "./config";
 import { RESTORED_IDENTITY, SERVER_CONFIG } from "./settings/live-config";
@@ -37,6 +43,11 @@ export type DescriptorFacts = Omit<ServerDescriptor, "updated" | "proof"> & {
   /** Always set server-side (config has a default) — optional only on the wire. */
   name: string;
 };
+
+/** The name a page or feed shows for the server: its name, or its host when the name is empty. */
+export function displayName(facts: Pick<DescriptorFacts, "name" | "host">): string {
+  return facts.name || facts.host;
+}
 
 /**
  * The server's own identity (beacon.core `doc/spec/identity.md` §11) — a `did:key` it signs its
@@ -188,6 +199,19 @@ export class ServerIdentity implements OnModuleInit {
   /** Build a signed server descriptor (beacon.core `doc/spec/discovery.md` §3.2); the signing lives in `@beaconsgg/identity`. */
   descriptor(updated: string): ServerDescriptor {
     return signDescriptor(this.account, { ...this.descriptorFacts(), updated });
+  }
+
+  /**
+   * Sign a news feed of `posts` (`GET /server/news`) with the account root that signs
+   * the descriptor, so a game shows a post under this server's name and a mirror can't change one.
+   */
+  news(posts: NewsPost[], updated: string): NewsFeed {
+    return signNews(this.account, {
+      host: this.config.host,
+      key: this.account.did,
+      posts,
+      updated,
+    });
   }
 
   /** Mint a fresh device key and its root-signed authorization under the current account. */

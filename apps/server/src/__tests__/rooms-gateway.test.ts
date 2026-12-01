@@ -1,7 +1,7 @@
 import { ulid } from "ulid";
 import { describe, expect, it } from "vitest";
-import { ANY_GAME, type MapDelta } from "@beaconsgg/protocol-types";
-import type { Server } from "socket.io";
+import { ANY_GAME, type MapDelta, type NewsNotice } from "@beaconsgg/protocol-types";
+import type { Server, Socket } from "socket.io";
 import { RoomsGateway } from "../rooms/rooms.gateway";
 import { fakeNamespace, fakeSocket } from "./socket-doubles";
 
@@ -96,5 +96,50 @@ describe("RoomsGateway — the map channel, scoped by the game a socket names", 
       [`cell:${cell}`, `cell:game-a:${cell}`, `cell:game-b:${cell}`],
       [`cell:${cell}`, `cell:${ANY_GAME}:${cell}`],
     ]);
+  });
+});
+
+describe("RoomsGateway — news, scoped by the game a socket names", () => {
+  const notice = (games?: string[]): NewsNotice => ({
+    id: "01JZ0000000000000000000001",
+    title: "Event weekend",
+    summary: "Double points on Saturday.",
+    kind: "event",
+    pinned: false,
+    publishedAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...(games ? { games } : {}),
+  });
+
+  /** The sockets an emit to `rooms` reaches, as socket.io resolves a multi-room emit. */
+  const reached = (rooms: string | string[], sockets: Socket[]): string[] =>
+    sockets.filter((s) => [rooms].flat().some((r) => s.rooms.has(r))).map((s) => s.id);
+
+  it("hears every post on a socket that named no game, and its own game's on one that did", () => {
+    const gw = new RoomsGateway();
+    const { ns, emits } = fakeNamespace();
+    gw.server = ns as unknown as Server;
+    const sockets = [
+      fakeSocket("none"),
+      fakeSocket("kites", { game: "kites" }),
+      fakeSocket("other", { game: "other" }),
+      fakeSocket("malformed", { game: "Not A Slug" }),
+    ];
+    for (const s of sockets) gw.handleConnection(s);
+
+    gw.broadcastNews(notice());
+    gw.broadcastNews(notice(["kites"]));
+    expect(emits.map((e) => e.event)).toEqual(["news", "news"]);
+    expect(emits[0]?.payload).toEqual(notice());
+    expect(reached(emits[0]!.rooms, sockets)).toEqual(["none", "kites", "other", "malformed"]);
+    expect(reached(emits[1]!.rooms, sockets)).toEqual(["none", "kites", "malformed"]);
+  });
+
+  it("keeps the news rooms out of the room-subscription cap", () => {
+    const gw = new RoomsGateway();
+    const sock = fakeSocket("s", { game: "kites" });
+    gw.handleConnection(sock);
+    for (let i = 0; i < 255; i++) sock.rooms.add(`${i}room@h.example`);
+    expect(gw.onSubscribe(sock, { room: gid() }).ok).toBe(true);
   });
 });

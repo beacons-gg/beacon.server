@@ -95,7 +95,10 @@ export class AdminController {
     );
   }
 
-  /** Delete a media object (blob bytes + metadata) by content hash. */
+  /**
+   * Delete a media object (blob bytes + metadata) by content hash. `MediaService.remove` refuses
+   * `400` naming the post for an image a news post shows, current or expired.
+   */
   @Post("admin/media/remove")
   @UseGuards(WriteRateLimitGuard)
   mediaRemove(@Body() body: unknown): Promise<{ ok: true; removed: boolean }> {
