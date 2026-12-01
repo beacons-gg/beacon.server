@@ -84,14 +84,14 @@ importers:
   .:
     devDependencies:
       '@beaconsgg/eslint-config':
-        specifier: ^1.2.0
-        version: 1.2.0(eslint@9.39.5)(typescript@5.9.3)
+        specifier: ^1.4.0
+        version: 1.4.0(eslint@9.39.5)(typescript@5.9.3)
       '@beaconsgg/prettier-config':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       eslint:
         specifier: 'catalog:'
         version: 9.39.5
@@ -114,11 +114,11 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/server/atlas-volume
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/identity':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/image-encode':
         specifier: workspace:*
         version: link:../../../packages/server/image-encode
@@ -126,8 +126,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/server/place-taxonomy
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/wikimedia':
         specifier: workspace:*
         version: link:../../../packages/server/wikimedia
@@ -145,11 +145,11 @@ importers:
         version: 3.3.1
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -172,17 +172,17 @@ importers:
   apps/flows:
     dependencies:
       '@beaconsgg/client-sdk':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/identity':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       semver:
         specifier: ^7.8.5
         version: 7.8.5
@@ -197,11 +197,11 @@ importers:
         specifier: workspace:*
         version: link:../server
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -236,11 +236,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/server/atlas-volume
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/identity':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/place-taxonomy':
         specifier: workspace:*
         version: link:../../packages/server/place-taxonomy
@@ -248,8 +248,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/server/policy-engine
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/server-runtime':
         specifier: workspace:*
         version: link:../../packages/server/server-runtime
@@ -300,11 +300,11 @@ importers:
         version: 4.6.7
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
@@ -351,27 +351,27 @@ importers:
   packages/server/atlas-volume:
     dependencies:
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/identity':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/place-taxonomy':
         specifier: workspace:*
         version: link:../place-taxonomy
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       yauzl:
         specifier: 'catalog:'
         version: 3.4.0
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -391,18 +391,18 @@ importers:
   packages/server/image-encode:
     dependencies:
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       sharp:
         specifier: 'catalog:'
         version: 0.33.5
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -419,15 +419,15 @@ importers:
   packages/server/place-taxonomy:
     dependencies:
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -444,24 +444,24 @@ importers:
   packages/server/policy-engine:
     dependencies:
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/identity':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/jsonlogic-profile':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 2.1.9(vitest@2.1.9(@types/node@22.20.5))
@@ -475,21 +475,21 @@ importers:
   packages/server/server-runtime:
     dependencies:
       '@beaconsgg/geo':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/protocol-types':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
       '@beaconsgg/scout-interp':
-        specifier: ^1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: ^1.4.0
+        version: 1.4.0(zod@4.6.7)
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 2.1.9(vitest@2.1.9(@types/node@22.20.5))
@@ -507,11 +507,11 @@ importers:
         version: link:../place-taxonomy
     devDependencies:
       '@beaconsgg/tsconfig':
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@beaconsgg/vitest-config':
-        specifier: ^1.2.0
-        version: 1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
+        specifier: ^1.4.0
+        version: 1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
@@ -629,50 +629,50 @@ packages:
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
 
-  '@beaconsgg/client-sdk@1.2.0':
-    resolution: {integrity: sha512-fIXBaDlxKai766jjyHWU/fJWtRK0DdJLPtlh5u/tdAZxzWLb2LKRYufaJr1sOHr76MSJvPDpJdNHWUIpLiG/Ug==}
+  '@beaconsgg/client-sdk@1.4.0':
+    resolution: {integrity: sha512-H7rNOEGel6QoGVXZSIBI2NT1E6ESi/ttJ6g7nlEhnVvs5aCM5I66chFRqq+oPJYNC5pO8M/96Ae69Pi25f5YLg==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/eslint-config@1.2.0':
-    resolution: {integrity: sha512-Ji6TFfCSUN+cb+zsMtXyQfUSwbrzz4xfimkJANM4PNr00luftFz5yV8lfBXMgt/O94Fc87mI9jBXEbO4eHsnnQ==}
+  '@beaconsgg/eslint-config@1.4.0':
+    resolution: {integrity: sha512-IABjLWcttTkXmmCXLIXZX4EI6mz2ZHw/CunXJi8C0OUUYxfuktQCBadU4GcqoYuil/326sBqYZxwsVIg/fD0Fg==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
       eslint: ^9.18.0
       typescript: ^5.7.3
 
-  '@beaconsgg/geo@1.2.0':
-    resolution: {integrity: sha512-Pr92aLp4BELhS9lWdYsDdsUNDnEUBo4IUHYODvduxeTmFkbrsdkB6zFWHzwyMvtPkkLjJStli4ergvZL0KPWIQ==}
+  '@beaconsgg/geo@1.4.0':
+    resolution: {integrity: sha512-K45iZWb/OzwscYwa5KSKs+m5ovwzPd4gNron1zvhHDguPFvsYBwHqjzJsPdjyxy8EZ4WRvaTOkznCDY2c0tG1Q==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/identity@1.2.0':
-    resolution: {integrity: sha512-dwAMSWM/9NbAj1R4QvxIJz9y88QjhhshWyYiqno17d2GrcOzMbcoiBhPsliOb/owBt+cNpKtpYQpw9D3iS+Eog==}
+  '@beaconsgg/identity@1.4.0':
+    resolution: {integrity: sha512-ZIYMvy691xDe4zL5Etbq9jeDbFRsExQE/1sdUw5rewewgIQraYlnGwuStXYg0rXr0fB8hJX3onBzuTIKu0xdYQ==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/jsonlogic-profile@1.2.0':
-    resolution: {integrity: sha512-MeFQu4BUmP2+Dh/da1itGFb1DR910l99TiyKSJh4BE7WGx9tEiOhgfofQ2QDQN0QZn0D23ee8Sj8bD0aBy6wBA==}
+  '@beaconsgg/jsonlogic-profile@1.4.0':
+    resolution: {integrity: sha512-8hyTE1G5qaoHC6qqIrQfvGv/oWUsGTSd6pC1uk9kfdGw5H4t14kVIeHTO9x07DCW3BTovgvX86mObBsoS57NtA==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/prettier-config@1.2.0':
-    resolution: {integrity: sha512-fZjS4zOt27Se734LuU01agtCkHmZZCaw6ive9+gnraEMmGRHfR/4NEnzxFJf7csDVf3EDsfV03YWKRU+cro+RA==}
+  '@beaconsgg/prettier-config@1.4.0':
+    resolution: {integrity: sha512-XtAZPPrsHv2KPZ0UOTQK0a+a14oUVT9Jpwof3kyNHyC1Qntk7RrvSY+cy+n89dkFrz8QDsu6lP6K3ZKQtVxgJg==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/protocol-types@1.2.0':
-    resolution: {integrity: sha512-1l8Z+lkxuYuDQ6Stk8V9eWA834CsVZciQXOD+5DGeXyC7v1ba+XevzUDCCpoeGHhaFax8CoHTLRnZ4UaD/xB4Q==}
+  '@beaconsgg/protocol-types@1.4.0':
+    resolution: {integrity: sha512-WShuv8PV8hC9g1/1p8ygA9BYcvXyWbFbXHbnkVr8B0kZNuzeP9Sl3zg/xDWE99yALpA0PvExs1BjiEYEahMORQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^4.6.7
 
-  '@beaconsgg/scout-interp@1.2.0':
-    resolution: {integrity: sha512-BT+5LIuryTlleGzAxAWOur7XL2fnzBXxKwThUbYAda8k8h3KsQC+DR5U5SZbp4YknlbOM94xHK4lJPQrsqxXVw==}
+  '@beaconsgg/scout-interp@1.4.0':
+    resolution: {integrity: sha512-KoyExT7b7QlpPP6qnjEvdHysqXU8Hid5uAY/Hny15hR3YNTSqLL2VLU1YznCM5ZjCaXKOZGUaR9qVJ1uOrStEg==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/tsconfig@1.2.0':
-    resolution: {integrity: sha512-iS3Dgp91gwqVZSSNZjPewt7dvTE2+V3zoJkB2UtbVgm402URMYYyN9A0AYuSlG3koHzB7AkcG0N8/Q2kimf10w==}
+  '@beaconsgg/tsconfig@1.4.0':
+    resolution: {integrity: sha512-rG3t9efl3G+pz6194j3ALfF9+m8bbSNIf5+vxjkNdE45hHX7zJOk5jknkZ8SUM8MwBp3XhyoqUaODQDgV6bTEw==}
     engines: {node: '>=22'}
 
-  '@beaconsgg/vitest-config@1.2.0':
-    resolution: {integrity: sha512-CUKsgPAXC0g4dTxfcBAmFoAA58l2KnGeuVN9rktEmfdRdijm7nBynbPFE9HR4Hbp5jd1Ox8565UQ4KDNw8gmQg==}
+  '@beaconsgg/vitest-config@1.4.0':
+    resolution: {integrity: sha512-O1RKBEQLOyAXGjx9zc37tUt/CwM5DlrzBmCTSvDV5gXguu98FMOt5KJChZrwzeBQll8OPyJqn4d134ejBGJoYw==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -3092,17 +3092,17 @@ snapshots:
 
   '@bcoe/v8-coverage@0.2.3': {}
 
-  '@beaconsgg/client-sdk@1.2.0(zod@4.6.7)':
+  '@beaconsgg/client-sdk@1.4.0(zod@4.6.7)':
     dependencies:
-      '@beaconsgg/geo': 1.2.0(zod@4.6.7)
-      '@beaconsgg/identity': 1.2.0(zod@4.6.7)
-      '@beaconsgg/protocol-types': 1.2.0(zod@4.6.7)
-      '@beaconsgg/scout-interp': 1.2.0(zod@4.6.7)
+      '@beaconsgg/geo': 1.4.0(zod@4.6.7)
+      '@beaconsgg/identity': 1.4.0(zod@4.6.7)
+      '@beaconsgg/protocol-types': 1.4.0(zod@4.6.7)
+      '@beaconsgg/scout-interp': 1.4.0(zod@4.6.7)
       ulid: 2.4.0
     transitivePeerDependencies:
       - zod
 
-  '@beaconsgg/eslint-config@1.2.0(eslint@9.39.5)(typescript@5.9.3)':
+  '@beaconsgg/eslint-config@1.4.0(eslint@9.39.5)(typescript@5.9.3)':
     dependencies:
       '@eslint/js': 9.39.5
       eslint: 9.39.5
@@ -3113,16 +3113,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@beaconsgg/geo@1.2.0(zod@4.6.7)':
+  '@beaconsgg/geo@1.4.0(zod@4.6.7)':
     dependencies:
-      '@beaconsgg/protocol-types': 1.2.0(zod@4.6.7)
+      '@beaconsgg/protocol-types': 1.4.0(zod@4.6.7)
       ngeohash: 0.6.4
     transitivePeerDependencies:
       - zod
 
-  '@beaconsgg/identity@1.2.0(zod@4.6.7)':
+  '@beaconsgg/identity@1.4.0(zod@4.6.7)':
     dependencies:
-      '@beaconsgg/protocol-types': 1.2.0(zod@4.6.7)
+      '@beaconsgg/protocol-types': 1.4.0(zod@4.6.7)
       '@noble/ed25519': 2.3.0
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
@@ -3130,29 +3130,29 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@beaconsgg/jsonlogic-profile@1.2.0(zod@4.6.7)':
+  '@beaconsgg/jsonlogic-profile@1.4.0(zod@4.6.7)':
     dependencies:
-      '@beaconsgg/protocol-types': 1.2.0(zod@4.6.7)
+      '@beaconsgg/protocol-types': 1.4.0(zod@4.6.7)
       json-logic-js: 2.0.5
     transitivePeerDependencies:
       - zod
 
-  '@beaconsgg/prettier-config@1.2.0': {}
+  '@beaconsgg/prettier-config@1.4.0': {}
 
-  '@beaconsgg/protocol-types@1.2.0(zod@4.6.7)':
+  '@beaconsgg/protocol-types@1.4.0(zod@4.6.7)':
     dependencies:
       canonicalize: 2.1.0
       zod: 4.6.7
 
-  '@beaconsgg/scout-interp@1.2.0(zod@4.6.7)':
+  '@beaconsgg/scout-interp@1.4.0(zod@4.6.7)':
     dependencies:
-      '@beaconsgg/protocol-types': 1.2.0(zod@4.6.7)
+      '@beaconsgg/protocol-types': 1.4.0(zod@4.6.7)
     transitivePeerDependencies:
       - zod
 
-  '@beaconsgg/tsconfig@1.2.0': {}
+  '@beaconsgg/tsconfig@1.4.0': {}
 
-  '@beaconsgg/vitest-config@1.2.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))':
+  '@beaconsgg/vitest-config@1.4.0(@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.20.5)))(vitest@2.1.9(@types/node@22.20.5))':
     dependencies:
       '@vitest/coverage-v8': 2.1.9(vitest@2.1.9(@types/node@22.20.5))
       vitest: 2.1.9(@types/node@22.20.5)

@@ -11,6 +11,7 @@ import {
 } from "@beaconsgg/policy-engine";
 import {
   ANY_GAME,
+  roomPhase,
   formatGlobalId,
   pickMedia,
   type DidKey,
@@ -201,7 +202,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         } else {
           if (advanced.broadcasts.length > 0 && location && advanced.room) {
             this.gateway.broadcastMap(
-              { cell: liveCell(location), kind: "room", room: this.toSummary(advanced.room) },
+              { cell: liveCell(location), kind: "room", room: this.toSummary(advanced.room, now) },
               roomGames(advanced.room),
             );
           }
@@ -397,27 +398,29 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
    */
   async discover(cells: string[], types?: string[], games?: string[]): Promise<DiscoveryResponse> {
     const rooms: RoomSummary[] = [];
+    const now = Date.now(); // one instant for every summary in the answer
     for (const room of await this.store.roomsInCells(cells)) {
       const geohash = this.geoIndex.get(room.id) ?? encode(room.location, DEFAULT_PRECISION);
       // roomsInCells is a coarse prefix match; confirm the finer intersect for the exact query.
       if (!coverageIntersects([geohash], cells)) continue;
       if (types && types.length > 0 && !types.includes(room.type)) continue;
       if (!openToAnyOf(room, games)) continue;
-      rooms.push(this.toSummary(room));
+      rooms.push(this.toSummary(room, now));
     }
     return { coveredBy: this.identity.config.host, rooms, scouts: [] };
   }
 
-  private toSummary(room: Room): RoomSummary {
+  /** A room as the map shows it, with the phase the clock gives at `nowMs`. */
+  private toSummary(room: Room, nowMs: number = Date.now()): RoomSummary {
     const contents = room.state["contents"];
     const count = Array.isArray(contents) ? contents.length : 0;
     const capacity = room.policy.accept?.capacity;
     const summary: Record<string, unknown> =
       capacity === undefined ? { count } : { count, capacity };
-    // Surface the (last-ticked) lifecycle phase so a capsule marker can restyle on the map.
-    if (room.policy.lifecycle && typeof room.state["phase"] === "string") {
-      summary["phase"] = room.state["phase"];
-    }
+    // Surface the lifecycle phase so a capsule marker can restyle on the map: the phase the clock
+    // gives, which is the one ops are gated by, not the stored one the tick moves later.
+    const phase = room.policy.lifecycle ? roomPhase(room, nowSeconds(nowMs)) : undefined;
+    if (phase !== undefined) summary["phase"] = phase;
     // The reward's **thumb only**: enough for a client to draw the room's own picture on the map
     // instead of a generic pin, which is the difference between a map of markers and a map of things
     // worth walking to. Deliberately not the whole `media[]`: a discovery response carries every

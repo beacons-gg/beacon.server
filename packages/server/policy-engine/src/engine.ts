@@ -1,4 +1,5 @@
 import { verifyRoomProvenance, verifyItemProvenance, verifyOp } from "@beaconsgg/identity";
+import { acceptsMinter } from "@beaconsgg/jsonlogic-profile";
 import { gameMayApply, opaqueItemSchema, parseGlobalId } from "@beaconsgg/protocol-types";
 import { assertValidPolicyRules } from "./policy-rules";
 import type {
@@ -95,6 +96,17 @@ export class DerivedRangeError extends Error {
   constructor(message = "initial derived recompute out of range") {
     super(message);
     this.name = "DerivedRangeError";
+  }
+}
+
+/**
+ * A placement seeded an item the room refuses: one without valid provenance, or contents its own
+ * `accept.mintedBy` refuses. The HTTP layer answers it as a `400` that carries the reason.
+ */
+export class SeededItemError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SeededItemError";
   }
 }
 
@@ -266,6 +278,18 @@ export class PolicyEngine {
     // fires only off the HTTP path. Key the reward gate off the pool the policy will actually grant
     // from (NOT a literal), so a policy whose `grant.from` names some other, unsigned pool can't
     // slip past.
+    // `accept.mintedBy` holds for the seeded contents too, so a room that admits only listed
+    // minters never starts with other items. Checked first, as `checkIncomingItem` does, since it
+    // costs no signature check. Reward pools are what the room hands out, which `accept` doesn't
+    // govern.
+    assertSeeded(
+      state["contents"],
+      (raw) => {
+        const parsed = opaqueItemSchema.safeParse(raw);
+        return parsed.success && acceptsMinter(input.policy.accept, parsed.data);
+      },
+      "placement contents include an item that accept.mintedBy refuses",
+    );
     assertSeededItems(
       state["contents"],
       "placement contents include an item with missing or invalid provenance",
@@ -750,7 +774,7 @@ function cloneInitialState(state: Record<string, unknown> | undefined): Record<s
 function assertSeeded(items: unknown, validate: (raw: unknown) => boolean, label: string): void {
   if (!Array.isArray(items)) return;
   for (const raw of items) {
-    if (!validate(raw)) throw new Error(label);
+    if (!validate(raw)) throw new SeededItemError(label);
   }
 }
 

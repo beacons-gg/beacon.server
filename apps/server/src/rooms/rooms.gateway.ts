@@ -7,7 +7,6 @@ import {
   type LiveEvent,
   type MapDelta,
 } from "@beaconsgg/protocol-types";
-import { LIVE_CELL_PRECISION } from "@beaconsgg/geo";
 import { Logger } from "@nestjs/common";
 import {
   ConnectedSocket,
@@ -149,9 +148,10 @@ export class RoomsGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * view no longer covers, join the new set (≤256, validated by `cellsSubscribeSchema`). The client
    * re-sends its full cell set on each pan/zoom, so the gateway just reconciles.
    *
-   * Every cell must be `LIVE_CELL_PRECISION` characters long, because `map` events are keyed on cells
-   * of exactly that length. A coarser or finer cell would join a room that never hears an event, so
-   * the set is refused whole and the socket keeps the cells it had.
+   * Every cell must be `LIVE_CELL_PRECISION` characters long, which `cellsSubscribeSchema` checks,
+   * because `map` events are keyed on cells of exactly that length. A coarser or finer cell would
+   * join a room that never hears an event, so the set is refused whole and the socket keeps the
+   * cells it had.
    */
   @SubscribeMessage("setCells")
   onSetCells(
@@ -159,7 +159,7 @@ export class RoomsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() body: unknown,
   ): { ok: boolean; cells?: number } {
     const parsed = cellsSubscribeSchema.safeParse(body);
-    if (!parsed.success || parsed.data.cells.some((c) => c.length !== LIVE_CELL_PRECISION)) {
+    if (!parsed.success) {
       if (this.debug) this.logger.log(`setCells id=${client.id} -> rejected (invalid)`);
       return { ok: false };
     }

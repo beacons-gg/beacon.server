@@ -28,6 +28,10 @@ afterEach(() => {
 });
 
 describe("acceptedMarkers", () => {
+  it("advertises accept.mintedBy, which this engine enforces", () => {
+    expect(acceptedMarkers()).toContain("policy:accept.mintedBy");
+  });
+
   it("advertises an op the moment the handler table has it, with no list to remember", () => {
     expect(acceptedMarkers()).not.toContain(`op:${LATER_OP}`);
     addLaterOp();

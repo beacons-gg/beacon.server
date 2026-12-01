@@ -501,6 +501,20 @@ describe("RoomsService (P2 heart)", () => {
     expect(after.state["lockAt"]).toBe(lockAt - 10);
   });
 
+  it("reports the phase the clock gives in a summary, ahead of the stored phase", async () => {
+    // No ticker runs on this service, so the stored phase stays where placement wrote it.
+    const idle = makeService(new InMemoryStore());
+    const placed = await idle.place(
+      alice.account.did,
+      placeParams(timedPotPolicy({ lockDelaySec: 0, unlockDelaySec: 3600 }), "capsule", alice),
+      nonce(),
+      TEST_GAME,
+    );
+    expect((placed.room as Room).state["phase"]).toBe("filling");
+    const [summary] = (await idle.discover([encode(HERE).slice(0, 5)])).rooms;
+    expect(summary?.summary?.phase).toBe("locked");
+  });
+
   it("hands the operator's blocklist to the engine, so a blocked DID's ops are denied", async () => {
     // The wiring is the whole point: the engine has an admission consult, and without the blocklist
     // passed into it a blocked DID would keep playing. This asserts the room path, which is the
