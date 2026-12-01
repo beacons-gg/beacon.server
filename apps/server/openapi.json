@@ -282,6 +282,83 @@
         }
       }
     },
+    "/server/news": {
+      "get": {
+        "operationId": "getServerNews",
+        "tags": [
+          "discovery"
+        ],
+        "summary": "The server's news feed, signed by the server key like the descriptor",
+        "description": "The current posts: pinned posts first, then the newest, at most 100. A post leaves the feed when its `until` passes. Verify the feed with `verifyNews` from `@beaconsgg/identity` and check that `key` is the server's key. Send the weak `ETag` back in `If-None-Match` to get a 304 while nothing changed.",
+        "parameters": [
+          {
+            "name": "game",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "a game slug: leaves out the posts meant for other games only"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the signed feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsFeed"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "the feed is the one the `If-None-Match` names"
+          },
+          "400": {
+            "description": "The `game` is not a game slug (`invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/ReadRateLimited"
+          }
+        }
+      }
+    },
+    "/server/news.xml": {
+      "get": {
+        "operationId": "getServerNewsXml",
+        "tags": [
+          "discovery"
+        ],
+        "summary": "The server's news feed as RSS 2.0, for a feed reader",
+        "description": "The same current posts for every game. Each body is rendered to HTML in `content:encoded`, and an image is an absolute URL on this server while media is on. Each item links to its post on the home page.",
+        "responses": {
+          "200": {
+            "description": "the RSS 2.0 document",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "the document is the one the `If-None-Match` names"
+          },
+          "429": {
+            "$ref": "#/components/responses/ReadRateLimited"
+          }
+        }
+      }
+    },
     "/rooms": {
       "post": {
         "operationId": "postRooms",
@@ -4861,7 +4938,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A news post shows the image; the message names the post (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5970,6 +6047,465 @@
                     },
                     "added": {
                       "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadSignature"
+          },
+          "403": {
+            "description": "The server blocked the account (`denied`), or the account revoked the signing device (`deviceRevoked`). The signer is not on `BEACON_ADMINS` (`denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No admins are configured (`unknownRoute`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A signed read already used the nonce (`replayed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedBody"
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteLocked"
+          }
+        }
+      }
+    },
+    "/admin/news/fetch": {
+      "post": {
+        "operationId": "postAdminNewsFetch",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every news post, expired ones included (signed read)",
+        "description": "Newest first. The public feed leaves out a post whose `until` has passed.",
+        "requestBody": {
+          "required": true,
+          "description": "A signed `OpEnvelope` carrying op `admin.news.fetch`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/OpEnvelope"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "const": "admin.news.fetch"
+                      },
+                      "params": {
+                        "$ref": "#/components/schemas/AdminNewsFetchParams"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "the posts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "posts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NewsPost"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadSignature"
+          },
+          "403": {
+            "description": "The server blocked the account (`denied`), or the account revoked the signing device (`deviceRevoked`). The signer is not on `BEACON_ADMINS` (`denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No admins are configured (`unknownRoute`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The nonce was used before (`replayed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedBody"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteLocked"
+          }
+        }
+      }
+    },
+    "/admin/news/post": {
+      "post": {
+        "operationId": "postAdminNewsPost",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publish a news post",
+        "description": "The post publishes at once and is announced as a `news` event on the live channel. Its id is the envelope's nonce, so a retry answers the same post. An image is a media hash on this server, written `![alt](media:<hash>)`.",
+        "requestBody": {
+          "required": true,
+          "description": "A signed `OpEnvelope` carrying op `admin.news.post`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/OpEnvelope"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "const": "admin.news.post"
+                      },
+                      "params": {
+                        "$ref": "#/components/schemas/AdminNewsPostParams"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "the post as stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "post"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "post": {
+                      "$ref": "#/components/schemas/NewsPost"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The body shows too many images or names an image while media is off, or a hash it names is not an image the media store holds (`invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadSignature"
+          },
+          "403": {
+            "description": "The server blocked the account (`denied`), or the account revoked the signing device (`deviceRevoked`). The signer is not on `BEACON_ADMINS` (`denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No admins are configured (`unknownRoute`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A signed read already used the nonce (`replayed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedBody"
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteLocked"
+          }
+        }
+      }
+    },
+    "/admin/news/update": {
+      "post": {
+        "operationId": "postAdminNewsUpdate",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace a news post's content",
+        "description": "`publishedAt` stays and `updatedAt` moves. Only the images the update adds are checked against the media store, so a post keeps the images it had after media goes off. The post is announced again on the live channel while it is in the feed.",
+        "requestBody": {
+          "required": true,
+          "description": "A signed `OpEnvelope` carrying op `admin.news.update`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/OpEnvelope"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "const": "admin.news.update"
+                      },
+                      "params": {
+                        "$ref": "#/components/schemas/AdminNewsUpdateParams"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "the post as stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "post"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "post": {
+                      "$ref": "#/components/schemas/NewsPost"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. No post has the `id`, or the body's images are refused as on `admin.news.post` (`invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadSignature"
+          },
+          "403": {
+            "description": "The server blocked the account (`denied`), or the account revoked the signing device (`deviceRevoked`). The signer is not on `BEACON_ADMINS` (`denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No admins are configured (`unknownRoute`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A signed read already used the nonce (`replayed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedBody"
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteLocked"
+          }
+        }
+      }
+    },
+    "/admin/news/remove": {
+      "post": {
+        "operationId": "postAdminNewsRemove",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove a news post",
+        "requestBody": {
+          "required": true,
+          "description": "A signed `OpEnvelope` carrying op `admin.news.remove`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/OpEnvelope"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "const": "admin.news.remove"
+                      },
+                      "params": {
+                        "$ref": "#/components/schemas/AdminNewsRemoveParams"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "whether a post was removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "removed"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "removed": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -8038,6 +8574,134 @@
           "ok",
           "accessLevel",
           "status"
+        ],
+        "additionalProperties": false
+      },
+      "NewsPost": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "news",
+              "event",
+              "maintenance",
+              "shutdown",
+              "rules"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "games": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9._/-]*$"
+            }
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "body",
+          "kind",
+          "pinned",
+          "publishedAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "NewsFeed": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{6,64}$"
+          },
+          "posts": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsPost"
+            }
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "proof": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Ed25519"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{6,64}$"
+              },
+              "sig": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "key",
+              "sig"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "host",
+          "key",
+          "posts",
+          "updated",
+          "proof"
         ],
         "additionalProperties": false
       },
@@ -11115,6 +11779,141 @@
         "additionalProperties": false
       },
       "AdminAccessAdmitAllParams": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "AdminNewsPostParams": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "news",
+              "event",
+              "maintenance",
+              "shutdown",
+              "rules"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "games": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9._/-]*$"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body",
+          "kind",
+          "pinned"
+        ],
+        "additionalProperties": false
+      },
+      "AdminNewsUpdateParams": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "news",
+              "event",
+              "maintenance",
+              "shutdown",
+              "rules"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "games": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9._/-]*$"
+            }
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body",
+          "kind",
+          "pinned",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "AdminNewsRemoveParams": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "AdminNewsFetchParams": {
         "type": "object",
         "properties": {},
         "additionalProperties": false

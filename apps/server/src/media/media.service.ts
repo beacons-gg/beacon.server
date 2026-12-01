@@ -63,6 +63,15 @@ export function mediaConfigFrom(c: ServerConfig): MediaConfig {
   });
 }
 
+/** What {@link MediaService.imageStatus} says of a hash. */
+export type MediaImageStatus = "image" | "notImage" | "missing";
+
+/**
+ * Wraps every media removal: runs `remove` when `hash` may go, or throws to refuse it. A guard may
+ * also queue the removal behind its own writes.
+ */
+export type MediaRemovalGuard = (hash: string, remove: () => Promise<boolean>) => Promise<boolean>;
+
 /** What {@link MediaService.ingestTrusted} answers when the bytes would take the store past its limit. */
 export const STORAGE_FULL = "storageFull";
 
@@ -92,6 +101,7 @@ const TOUCH_MIN_INTERVAL_MS = 60 * 60 * 1000;
 @Injectable()
 export class MediaService implements OnModuleDestroy {
   private readonly limiter: DidRateLimiter;
+  private removalGuard: MediaRemovalGuard | undefined;
   private readonly detect: MetadataDetector;
   private readonly now: () => number;
 
@@ -244,6 +254,27 @@ export class MediaService implements OnModuleDestroy {
     return bytes + size <= limit;
   }
 
+  /**
+   * Whether `hash` is an image this server can serve: `image` when its record says an `image/` type
+   * and its blob is there, `notImage` for any other type, and `missing` without a record or a blob
+   * (metadata without a blob is missing, as {@link get} treats it). Stamps no last access, so a
+   * news post naming an image doesn't count as a fetch of it.
+   */
+  async imageStatus(hash: string): Promise<MediaImageStatus> {
+    const rec = await this.store.get(hash);
+    if (!rec) return "missing";
+    if (!rec.type.startsWith("image/")) return "notImage";
+    return (await this.blob.locate(hash)) ? "image" : "missing";
+  }
+
+  /**
+   * Set the one {@link MediaRemovalGuard} every {@link remove} runs inside: the news feed's, so no
+   * deletion path can take away an image a post shows.
+   */
+  guardRemoval(guard: MediaRemovalGuard): void {
+    this.removalGuard = guard;
+  }
+
   /** The local address for an already-stored hash (the content-addressed dedupe fast path). */
   async lookupIngested(hash: string): Promise<{ hash: string; id: string } | undefined> {
     const existing = await this.store.get(hash);
@@ -257,10 +288,16 @@ export class MediaService implements OnModuleDestroy {
    * simply `false` — and a stray blob with no metadata row still gets cleaned. Content addressing
    * means a re-upload re-creates the object; blocking the owner is the operator's remedy for repeat
    * abuse.
+   *
+   * The deletion runs inside the {@link MediaRemovalGuard}, which may refuse it (a news post shows
+   * the image) by throwing before anything is deleted.
    */
-  async remove(hash: string): Promise<boolean> {
-    await this.blob.delete(hash);
-    return this.store.delete(hash);
+  remove(hash: string): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      await this.blob.delete(hash);
+      return this.store.delete(hash);
+    };
+    return this.removalGuard ? this.removalGuard(hash, run) : run();
   }
 
   /** Admin browse (`doc/spec/admin-api.md` §3): a filtered, keyset-paginated page — a passthrough to the store. */

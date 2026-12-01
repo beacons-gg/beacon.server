@@ -31,6 +31,7 @@ guide](../../doc/deploy.md) covers the container and the signing key, with backu
 | `scouts/`                  | the scout relay                                                                   |
 | `profiles/`                | profile publish and lookup over the durable revocation registry                   |
 | `about/`                   | `GET /server/about`                                                               |
+| `news/`                    | the news feed: its public reads, its admin routes and the cache over its store    |
 | `discovery/`               | the anonymous spatial query and the signed descriptor                             |
 | `mailbox/`                 | the mailbox capability                                                            |
 | `media/`                   | the media capability and its blob backends                                        |
@@ -83,6 +84,9 @@ drains the server on shutdown and closes the stores.
   `isRevoked` is a synchronous check on every op.
 - `GET /server/about` serves the operator's long description (`BEACON_ABOUT`) as Markdown, kept out
   of the descriptor.
+- `GET /server/news` serves the operator's news posts signed by the server key, and
+  `GET /server/news.xml` serves them as RSS 2.0. The [admin API spec](../../doc/spec/admin-api.md)
+  §7 covers the posts and their routes.
 - `GET /discovery` is the anonymous spatial query. `GET /server/descriptor` is the signed coverage
   advertisement with its `capabilities`.
 
@@ -275,6 +279,8 @@ client.
 | `GET`  | `/discovery?cells=…&types=…`              | the anonymous spatial query                                                       |
 | `GET`  | `/server/descriptor`                      | the signed `ServerDescriptor` with coverage and `capabilities`                    |
 | `GET`  | `/server/about`                           | the operator's long description as Markdown, or `404 noAbout` when unset          |
+| `GET`  | `/server/news?game=…`                     | the current news posts as a signed `NewsFeed`, with an `ETag`                     |
+| `GET`  | `/server/news.xml`                        | the current news posts as RSS 2.0                                                 |
 | `POST` | `/mailbox`                                | **Mailbox:** send an opaque message to a recipient DID                            |
 | `POST` | `/mailbox/fetch`                          | **Mailbox:** read the verified recipient's unexpired messages                     |
 | `POST` | `/mailbox/ack`                            | **Mailbox:** delete delivered messages by id                                      |
@@ -312,6 +318,8 @@ client.
 | `POST` | `/admin/backup/start` `/runs`             | **Admin:** start a backup to an S3 prefix and read its runs                       |
 | `POST` | `/admin/restore/inspect` `/start`         | **Admin:** check whether a backup would restore here, and restore it              |
 | `POST` | `/admin/settings/get` `/set` `/reset`     | **Admin:** read the configuration, set several keys in one write or reset them    |
+| `POST` | `/admin/news/post` `/update` `/remove`    | **Admin:** publish, replace and remove news posts                                 |
+| `POST` | `/admin/news/fetch`                       | **Admin:** every news post, expired ones included                                 |
 | `GET`  | `/docs`, `/docs/openapi.json`             | the OpenAPI document and its browsable UI (`BEACON_DOCS`)                         |
 | `GET`  | `/`, `/_home/*`                           | the home page for a request that asks for HTML, and its files                     |
 | `GET`  | `/health`, `/health/ready`                | liveness, and readiness backed by the store                                       |
@@ -327,6 +335,8 @@ More on the routes:
 - `/places/admin/import` replaces the whole list it names.
 - `/places/admin/contrib/export` answers `404` unless `BEACON_PLACES_PROPOSALS_EXPORT` is on.
 - `/admin/rooms/remove` sends `closed` and `roomGone` events, and racing ops see `expired`.
+- `/admin/media/remove` answers `400` for an image that a news post shows. The message names the
+  post.
 - The blocklist ops take effect at once.
 - The backup routes answer while the server is locked, as the [deploy
   guide](../../doc/deploy.md#backup) describes. A restore exits the server so it restarts.
@@ -388,8 +398,10 @@ the list gets the only `403`.
 | ---------------------------------------------------- | --------------------------------------------------------------------- |
 | `subscribe {room}` and `unsubscribe {room}`          | `delta`, a `LiveEvent` ordered by `version`                           |
 | `setCells {cells}`, which replaces the watched cells | `map` with a `MapDelta` of `room`, `roomGone`, `scout` or `scoutGone` |
+| nothing: every socket hears the news                 | `news` with a `NewsNotice` when a post is published or updated        |
 
-The watched cells are geohash-5 cells.
+The watched cells are geohash-5 cells. A socket that names a game in its handshake (`auth.game`)
+hears the news for every game and for its own game. A socket that names none hears every post.
 
 ## Configuration
 
@@ -482,6 +494,8 @@ Some notes on the core settings:
 | `BEACON_DESCRIPTOR_RATE_LIMIT_MAX`        | `600`   | descriptor fetches per IP per window                       |
 | `BEACON_ABOUT_RATE_LIMIT_WINDOW_MS`       | `60000` | the window per IP for `GET /server/about`                  |
 | `BEACON_ABOUT_RATE_LIMIT_MAX`             | `300`   | about fetches per IP per window                            |
+| `BEACON_NEWS_RATE_LIMIT_WINDOW_MS`        | `60000` | the window per IP for `GET /server/news` and its RSS       |
+| `BEACON_NEWS_RATE_LIMIT_MAX`              | `300`   | news fetches per IP per window                             |
 | `BEACON_SIGNED_READ_RATE_LIMIT_WINDOW_MS` | `60000` | the window per IP for the signed player reads              |
 | `BEACON_SIGNED_READ_RATE_LIMIT_MAX`       | `300`   | `mailbox/fetch` and `places/proposals/fetch` per IP        |
 | `BEACON_WS_DEBUG`                         | `off`   | `on` logs the map watch on the live channel                |

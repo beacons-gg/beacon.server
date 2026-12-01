@@ -6,6 +6,7 @@ import {
   globalIdSchema,
   type LiveEvent,
   type MapDelta,
+  type NewsNotice,
 } from "@beaconsgg/protocol-types";
 import { Logger } from "@nestjs/common";
 import {
@@ -29,6 +30,17 @@ import { boolEnv } from "../common/env";
  */
 const CELL_ROOM = (cell: string): string => `cell:${cell}`;
 const GAME_CELL_ROOM = (game: string, cell: string): string => `cell:${game}:${cell}`;
+
+/**
+ * The news rooms, joined on connection: a socket that named no game joins `news` and hears every
+ * post, and a socket that named game `g` joins `news:g` (posts for `g`) and `news:*` (posts for
+ * every game). A room id always holds an `@`, so these cannot collide with one.
+ */
+const NEWS_ROOM = "news";
+const GAME_NEWS_ROOM = (game: string): string => `news:${game}`;
+
+/** Whether a socket.io room is one of the news rooms. */
+const isNewsRoom = (room: string): boolean => room === NEWS_ROOM || room.startsWith("news:");
 
 /** The game a socket named in its handshake (`auth.game`), if it named a well-formed one. */
 function socketGame(client: Socket): string | undefined {
@@ -58,11 +70,14 @@ function mapDeltaSubjectId(delta: MapDelta): string {
   }
 }
 
-/** Count a socket's room-subscription joins — excludes its own id room and `cell:*` map joins. */
+/**
+ * Count a socket's room-subscription joins: excludes its own id room, the `cell:*` map joins and
+ * the news rooms it joined on connection.
+ */
 function roomSubscriptionCount(client: Socket): number {
   let n = 0;
   for (const r of client.rooms) {
-    if (r === client.id || r.startsWith("cell:")) continue;
+    if (r === client.id || r.startsWith("cell:") || isNewsRoom(r)) continue;
     n += 1;
   }
   return n;
@@ -95,8 +110,15 @@ export class RoomsGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   private readonly debug = boolEnv("BEACON_WS_DEBUG");
 
-  /** Log a new live-channel connection (transport confirms WebSocket vs polling). */
+  /**
+   * Join the news rooms for the game the socket named, and log a new live-channel connection
+   * (transport confirms WebSocket vs polling).
+   */
   handleConnection(client: Socket): void {
+    const game = socketGame(client);
+    void client.join(
+      game === undefined ? NEWS_ROOM : [GAME_NEWS_ROOM(game), GAME_NEWS_ROOM(ANY_GAME)],
+    );
     if (!this.debug) return;
     const transport = client.conn?.transport?.name ?? "?";
     const origin = client.handshake?.headers?.origin ?? "-";
@@ -187,6 +209,17 @@ export class RoomsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const watchers = this.server?.sockets.adapter.rooms.get(event.room)?.size ?? 0;
       this.logger.log(`delta -> room=${event.room} v=${event.version} watchers=${watchers}`);
     }
+  }
+
+  /**
+   * Announce a published or updated post (`news`, the post without its body) to the sockets it is
+   * for: every socket that named no game, and the sockets of the post's `games`, or of every game
+   * when it names none. One emit, and a socket in several target rooms hears it once.
+   */
+  broadcastNews(notice: NewsNotice): void {
+    const games = notice.games ?? [ANY_GAME];
+    this.server?.to([NEWS_ROOM, ...games.map(GAME_NEWS_ROOM)]).emit("news", notice);
+    if (this.debug) this.logger.log(`news -> id=${notice.id} games=${games.join(",")}`);
   }
 
   /**

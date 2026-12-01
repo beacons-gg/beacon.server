@@ -64,7 +64,13 @@ export function memoryBlobStore(): { blob: MediaBlobStore; blobs: Map<string, Bu
         blobs.set(hash, bytes);
         return Promise.resolve();
       },
-      locate: () => Promise.resolve(undefined),
+      // Streams what it holds, so a blob that is gone reads as missing, as a real backend's does.
+      locate: (hash) => {
+        const bytes = blobs.get(hash);
+        return Promise.resolve(
+          bytes === undefined ? undefined : { kind: "stream", stream: Readable.from([bytes]) },
+        );
+      },
       read: (hash) => {
         const bytes = blobs.get(hash);
         return Promise.resolve(bytes === undefined ? undefined : Readable.from([bytes]));

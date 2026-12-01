@@ -8,6 +8,7 @@ import type { GeocodeCacheStore } from "./geocode-cache-store";
 import type { PlaceStore } from "./place-store";
 import type { MailboxStore } from "./mailbox-store";
 import type { MediaStore } from "./media-store";
+import type { NewsStore } from "./news-store";
 import type { NonceStore } from "./nonce-store";
 import type { ProfileStore } from "./profile-store";
 import type { SettingsStore } from "./settings-store";
@@ -15,7 +16,7 @@ import type { BackupRunStore } from "./backup-run-store";
 
 /**
  * DI token for the resolved {@link StoreBundle} (room + profile + mailbox + media + nonce +
- * geocode-cache + places-dataset + blocklist + access + settings stores).
+ * geocode-cache + places-dataset + blocklist + access + news + settings stores).
  */
 export const STORE_BUNDLE = "BEACON_STORE_BUNDLE";
 /** DI token for the custodied-room {@link Store}. */
@@ -36,6 +37,8 @@ export const PLACE_STORE = "BEACON_PLACE_STORE";
 export const BLOCKLIST_STORE = "BEACON_BLOCKLIST_STORE";
 /** DI token for the durable {@link AccessStore} (the member list, `doc/spec/admin-api.md` §6). */
 export const ACCESS_STORE = "BEACON_ACCESS_STORE";
+/** DI token for the durable {@link NewsStore} (the news feed, `doc/spec/admin-api.md` §7). */
+export const NEWS_STORE = "BEACON_NEWS_STORE";
 /** DI token for the durable {@link SettingsStore} (operator-editable runtime settings). */
 export const SETTINGS_STORE = "BEACON_SETTINGS_STORE";
 /** DI token for the durable {@link BackupRunStore} (the backup/restore job log). */
@@ -46,7 +49,7 @@ export const DB_CONNECTIONS = "BEACON_DB_CONNECTIONS";
 /**
  * The single store construction site, behind {@link createStores}. The `STORE_BUNDLE` async
  * provider builds the bundle on the Postgres at `BEACON_DATABASE_URL`, running migrations before it
- * resolves; `STORE`, `PROFILE_STORE`, and the seven other tokens unwrap it so services inject a
+ * resolves; `STORE`, `PROFILE_STORE`, and the other tokens unwrap it so services inject a
  * bare store.
  *
  * `@Global` so the Rooms/Profiles services can inject without re-importing. On shutdown it ends the
@@ -98,6 +101,11 @@ export const DB_CONNECTIONS = "BEACON_DB_CONNECTIONS";
       inject: [STORE_BUNDLE],
     },
     {
+      provide: NEWS_STORE,
+      useFactory: (b: StoreBundle): NewsStore => b.news,
+      inject: [STORE_BUNDLE],
+    },
+    {
       provide: SETTINGS_STORE,
       useFactory: (b: StoreBundle): SettingsStore => b.settings,
       inject: [STORE_BUNDLE],
@@ -123,6 +131,7 @@ export const DB_CONNECTIONS = "BEACON_DB_CONNECTIONS";
     PLACE_STORE,
     BLOCKLIST_STORE,
     ACCESS_STORE,
+    NEWS_STORE,
     SETTINGS_STORE,
     BACKUP_RUN_STORE,
     DB_CONNECTIONS,

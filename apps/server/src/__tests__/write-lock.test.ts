@@ -28,6 +28,7 @@ import { createStores, type StoreBundle } from "../stores/store.factory";
 import { memoryBlobStore, testBlocklist, testGameGate, testMemberList } from "./test-helpers";
 import {
   MemoryAccessStore,
+  MemoryNewsStore,
   MemoryBlocklistStore,
   memoryGeocodeCache,
   memoryMailbox,
@@ -100,6 +101,7 @@ function storeBundle(store: InMemoryStore, settings: MemorySettingsStore): Store
     places: new MemoryPlaceStore(),
     blocklist: new MemoryBlocklistStore(),
     access: new MemoryAccessStore(),
+    news: new MemoryNewsStore(),
     backupRuns: new MemoryBackupRunStore(),
     // Only boot's read of the restored identity comes here: a server that was never restored.
     connections: {

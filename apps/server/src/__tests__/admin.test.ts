@@ -9,6 +9,7 @@ import { AdminGate } from "../common/admin-gate";
 import { SenderBlocklist } from "../common/blocklist";
 import { NonceService } from "../common/nonce.service";
 import { MediaService, type MediaConfig } from "../media/media.service";
+import { NewsService } from "../news/news.service";
 import type { SnapshotService } from "../places/snapshot.service";
 import type { RoomsService } from "../rooms/rooms.service";
 import type { DescriptorFacts } from "../server-identity";
@@ -30,6 +31,7 @@ import { testConfig } from "./test-config";
 import {
   MemoryBlocklistStore,
   memoryMedia,
+  MemoryNewsStore,
   memoryNonces,
   MemoryPlaceStore,
   memoryProfiles,
@@ -72,6 +74,9 @@ function setup(admins: string[], revokedDevices: string[] = []) {
   // A real MediaService over an in-memory blob map, so media.remove is exercised end-to-end.
   const { blob, blobs } = memoryBlobStore();
   const mediaService = new MediaService(media, blob, MEDIA_CFG);
+  // A real news feed over the same media: it guards every media removal, so the refusal of an image
+  // a post shows is real too.
+  const news = new NewsService(new MemoryNewsStore(), mediaService);
 
   // RoomsService double: the real removal mechanics are covered in rooms-service.test.ts.
   const removedRooms: string[] = [];
@@ -110,6 +115,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
   );
   return {
     controller,
+    news,
     rooms,
     profiles,
     media,
@@ -335,6 +341,45 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
 
     const again = await controller.mediaRemove(adminEnv(admin, "admin.media.remove", { hash }));
     expect(again).toEqual({ ok: true, removed: false });
+  });
+
+  it("admin.media.remove refuses an image a news post shows, naming the post", async () => {
+    const admin = createWallet();
+    const { controller, mediaService, blobs, news } = setup([admin.account.did]);
+    const stored = await mediaService.ingestTrusted(
+      "did:key:zOwner" as DidKey,
+      Buffer.from("a news photo"),
+      "image/webp",
+    );
+    if (typeof stored !== "object") throw new Error("expected the bytes stored");
+    const hash = stored.hash;
+    const post = await news.post(
+      ulid(),
+      {
+        title: "New area",
+        summary: "We now cover the harbor.",
+        body: `![The harbor](media:${hash})`,
+        kind: "news",
+        pinned: false,
+      },
+      admin.account.did,
+      T0,
+    );
+
+    const err = await rejectedWith(() =>
+      controller.mediaRemove(adminEnv(admin, "admin.media.remove", { hash })),
+    );
+    expect(err.getStatus()).toBe(400);
+    expect(err.getResponse()).toMatchObject({
+      error: "invalid",
+      message: expect.stringContaining(post.id),
+    });
+    expect(blobs.has(hash)).toBe(true);
+
+    // Once the post is gone, the image may go.
+    await news.remove(post.id);
+    const res = await controller.mediaRemove(adminEnv(admin, "admin.media.remove", { hash }));
+    expect(res).toEqual({ ok: true, removed: true });
   });
 
   it("blocklist add/fetch/remove round-trips, denies immediately, and refuses blocking an admin", async () => {

@@ -9,7 +9,7 @@ import { HomeService } from "./home.service";
 import { servesPage, type PageRequest } from "./negotiate";
 
 /** The slice of an Express response the controller uses (no `express` type dep). */
-interface HttpResponse {
+export interface HttpResponse {
   setHeader(name: string, value: string): void;
   send(body: string | Buffer): void;
 }
@@ -19,16 +19,21 @@ interface HttpResponse {
  * and the map's tiles from their own origin, the one place the page reaches beyond this server.
  * MapLibre styles its canvas and controls through the DOM, which a policy does not restrict, so no
  * `'unsafe-inline'` is needed for it.
+ *
+ * A news image is `/media/<hash>` on this server. A media backend with a CDN answers that with a
+ * redirect to the CDN, and an image a redirect moves is checked against `img-src` again, so the
+ * CDN's origin (`mediaCdn`) joins it.
  */
-export function contentSecurityPolicy(mapTiles: string | undefined): string {
+export function contentSecurityPolicy(mapTiles: string | undefined, mediaCdn?: string): string {
   const tiles = mapTiles ? ` ${new URL(mapTiles.replace(/\{[zxy]\}/g, "0")).origin}` : "";
+  const cdn = mediaCdn && URL.canParse(mediaCdn) ? ` ${new URL(mediaCdn).origin}` : "";
   return [
     "default-src 'none'",
     "script-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
     // `data:` for MapLibre's control icons; `blob:` for tiles a browser decodes as blobs.
-    `img-src 'self' data: blob:${tiles}`,
+    `img-src 'self' data: blob:${tiles}${cdn}`,
     `connect-src 'self'${tiles}`,
     "worker-src 'self' blob:",
     "base-uri 'none'",
@@ -58,7 +63,13 @@ export class HomeController {
     if (!this.config.homeEnabled || !servesPage(req)) notFound("Cannot GET /");
     const html = renderHome(await this.home.view());
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Content-Security-Policy", contentSecurityPolicy(this.config.homeMapTiles));
+    res.setHeader(
+      "Content-Security-Policy",
+      contentSecurityPolicy(
+        this.config.homeMapTiles,
+        this.config.mediaEnabled ? this.config.mediaCdnUrl : undefined,
+      ),
+    );
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     // The tile servers want to know which site their tiles are for (OpenStreetMap's usage policy

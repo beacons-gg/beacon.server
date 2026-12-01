@@ -163,3 +163,18 @@ export class HomeRateLimitGuard extends IpReadRateLimitGuard {
     return super.canActivate(context);
   }
 }
+
+/**
+ * **The news feed**: `GET /server/news` and `GET /server/news.xml`. Its own budget, like the about
+ * text's: games poll the feed and feed readers poll the RSS, and neither may spend the budget the
+ * descriptor or the hot path draws on. The JSON feed is signed per request, so a poller that sends
+ * its `ETag` back gets a cheap `304` instead.
+ *
+ * `BEACON_NEWS_RATE_LIMIT_MAX` per `..._WINDOW_MS` (300 / 60s).
+ */
+@Injectable()
+export class NewsRateLimitGuard extends IpReadRateLimitGuard {
+  constructor() {
+    super(envLimiter("BEACON_NEWS_RATE_LIMIT", 300));
+  }
+}

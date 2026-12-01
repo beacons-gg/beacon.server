@@ -16,6 +16,9 @@ import {
   geoBBoxSchema,
   geocodeResultSchema,
   mailboxMessageSchema,
+  MAX_NEWS_POSTS,
+  newsFeedSchema,
+  newsPostSchema,
   mediaSchema,
   MAX_PROFILE_BYTES,
   mediaUploadSchema,
@@ -114,6 +117,8 @@ const RESPONSE_SCHEMAS: Record<string, z.ZodType> = {
   BlockEntry: blockEntrySchema,
   AccessEntry: accessEntrySchema,
   AccessResult: accessResultSchema,
+  NewsPost: newsPostSchema,
+  NewsFeed: newsFeedSchema,
   BackupRun: backupRunSchema,
   // These answers carry `ok: true` beside the payload's own fields.
   AdminMediaList: okBeside(adminMediaListSchema),
@@ -776,6 +781,46 @@ function buildOpenApiDocument(
         refusals: { "404": "The operator has set no about text (`noAbout`)." },
         limited: true,
       }),
+      "/server/news": {
+        get: {
+          tags: ["discovery"],
+          summary: "The server's news feed, signed by the server key like the descriptor",
+          description:
+            "The current posts: pinned posts first, then the newest, at most " +
+            `${MAX_NEWS_POSTS}. A post leaves the feed when its \`until\` passes. Verify the ` +
+            "feed with `verifyNews` from `@beaconsgg/identity` and check that `key` is the " +
+            "server's key. Send the weak `ETag` back in `If-None-Match` to get a 304 while " +
+            "nothing changed.",
+          parameters: [
+            param("game", "query", {
+              description: "a game slug: leaves out the posts meant for other games only",
+            }),
+          ],
+          responses: byStatus({
+            "200": res("the signed feed", ref("NewsFeed")),
+            "304": res("the feed is the one the `If-None-Match` names"),
+            ...refusals({ "400": "The `game` is not a game slug (`invalid`)." }, LIMITED_READ),
+          }),
+        },
+      },
+      "/server/news.xml": {
+        get: {
+          tags: ["discovery"],
+          summary: "The server's news feed as RSS 2.0, for a feed reader",
+          description:
+            "The same current posts for every game. Each body is rendered to HTML in " +
+            "`content:encoded`, and an image is an absolute URL on this server while media is on. " +
+            "Each item links to its post on the home page.",
+          responses: byStatus({
+            "200": {
+              description: "the RSS 2.0 document",
+              content: { "application/rss+xml": { schema: { type: "string" } } },
+            },
+            "304": res("the document is the one the `If-None-Match` names"),
+            ...refusals(LIMITED_READ),
+          }),
+        },
+      },
       ...signed("rooms", {
         membersOnly: true,
         tags: ["rooms"],
@@ -1466,6 +1511,7 @@ function buildOpenApiDocument(
           "block the owner for repeat abuse. Idempotent by envelope nonce; `removed:false` for " +
           "an unknown hash.",
         ok: { description: "whether a media object was removed", schema: REMOVED },
+        refusals: { "400": "A news post shows the image; the message names the post (`invalid`)." },
         limited: true,
       }),
       ...signed("admin/media/list", {
@@ -1561,6 +1607,52 @@ function buildOpenApiDocument(
           description: "how many became members",
           schema: okWith({ added: { type: "integer" } }),
         },
+        limited: true,
+      }),
+      ...signed("admin/news/fetch", {
+        tags: ["admin"],
+        summary: "Every news post, expired ones included (signed read)",
+        description: "Newest first. The public feed leaves out a post whose `until` has passed.",
+        ok: { description: "the posts", schema: okWith({ posts: listOf("NewsPost") }) },
+        refusals: REPLAYED,
+      }),
+      ...signed("admin/news/post", {
+        tags: ["admin"],
+        idempotent: true,
+        summary: "Publish a news post",
+        description:
+          "The post publishes at once and is announced as a `news` event on the live channel. " +
+          "Its id is the envelope's nonce, so a retry answers the same post. An image is a media " +
+          "hash on this server, written `![alt](media:<hash>)`.",
+        ok: { description: "the post as stored", schema: okWith({ post: ref("NewsPost") }) },
+        refusals: {
+          "400":
+            "The body shows too many images or names an image while media is off, or a hash it " +
+            "names is not an image the media store holds (`invalid`).",
+        },
+        limited: true,
+      }),
+      ...signed("admin/news/update", {
+        tags: ["admin"],
+        idempotent: true,
+        summary: "Replace a news post's content",
+        description:
+          "`publishedAt` stays and `updatedAt` moves. Only the images the update adds are " +
+          "checked against the media store, so a post keeps the images it had after media goes " +
+          "off. The post is announced again on the live channel while it is in the feed.",
+        ok: { description: "the post as stored", schema: okWith({ post: ref("NewsPost") }) },
+        refusals: {
+          "400":
+            "No post has the `id`, or the body's images are refused as on `admin.news.post` " +
+            "(`invalid`).",
+        },
+        limited: true,
+      }),
+      ...signed("admin/news/remove", {
+        tags: ["admin"],
+        idempotent: true,
+        summary: "Remove a news post",
+        ok: { description: "whether a post was removed", schema: REMOVED },
         limited: true,
       }),
       ...signed("admin/settings/get", {

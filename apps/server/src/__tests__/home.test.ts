@@ -1,3 +1,4 @@
+import type { NewsPost } from "@beaconsgg/protocol-types";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_HOME_MAP_TILES, DEFAULT_SOURCE_URL } from "../config";
 import type { HttpException } from "@nestjs/common";
@@ -7,8 +8,16 @@ import { assetUrl, HOME_FILES } from "../home/home.files";
 import { isUnfurler, servesPage, wantsHtml } from "../home/negotiate";
 import { escapeHtml, renderHome, tileAttribution, uptime } from "../home/home.render";
 import { HomeService, COUNTS_TTL_MS, roomActivityOf } from "../home/home.service";
-import { boundsOf, buildHomeView, consoleLinkFor, gamesOf, statsShown } from "../home/home.view";
+import {
+  boundsOf,
+  buildHomeView,
+  consoleLinkFor,
+  gamesOf,
+  homeNews,
+  statsShown,
+} from "../home/home.view";
 import type { HomeView } from "../home/home.view";
+import { newsBodyHtml } from "../news/news-media";
 import type { DescriptorFacts } from "../server-identity";
 import { testConfig } from "./test-config";
 import { rejectedWith } from "./test-helpers";
@@ -468,3 +477,83 @@ function expectUnknownRoute(err: HttpException, message: string): void {
   expect(err.getStatus()).toBe(404);
   expect(err.getResponse()).toEqual({ ok: false, error: "unknownRoute", message });
 }
+
+describe("news on the home page", () => {
+  const ready = { getRoom: () => Promise.resolve(undefined) };
+  const T = "2026-12-01T12:00:00.000Z";
+  const post = (id: string, over: Partial<NewsPost> = {}): NewsPost => ({
+    id,
+    title: `Post ${id}`,
+    summary: "One line.",
+    body: "Text.",
+    kind: "news",
+    pinned: false,
+    publishedAt: T,
+    updatedAt: T,
+    ...over,
+  });
+
+  it("shows every pinned post and the latest few others, escaped, with the body rendered", async () => {
+    const posts = [
+      post("rules", {
+        title: "Rules <script>alert(1)</script> & more",
+        kind: "rules",
+        pinned: true,
+        body: "## Be kind\n\n<b>no markup</b> and **bold**.",
+      }),
+      ...["a", "b", "c", "d"].map((id) => post(id)),
+    ];
+    const service = new HomeService(testConfig({}), () => FACTS, ready, {
+      news: { current: () => posts, bodyHtml: newsBodyHtml },
+    });
+    const html = renderHome(await service.view());
+    expect(html).toContain('<section class="news"');
+    expect(html).toContain("Rules &lt;script&gt;alert(1)&lt;/script&gt; &amp; more");
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).toContain('<span class="tag gold">pinned</span><span class="tag">rules</span>');
+    expect(html).toContain("<h2>Be kind</h2>");
+    expect(html).toContain("&lt;b&gt;no markup&lt;/b&gt; and <strong>bold</strong>.");
+    expect(html).toContain('<time datetime="2026-12-01">2026-12-01</time>');
+    expect(html).toContain(">Post c</h3>");
+    expect(html).not.toContain(">Post d</h3>");
+    // Every current post has its anchor, the link its RSS item carries.
+    expect(html).toContain('<li id="news-d"><a href="#news-d">Post d</a>');
+    for (const id of ["rules", "a", "b", "c"]) expect(html).toContain(`id="news-${id}"`);
+    expect(html).toContain('<link rel="alternate" type="application/rss+xml"');
+  });
+
+  it("shows an image from this server's media while media is on, and its alt text when off", async () => {
+    const posts = [post("a", { body: "![The harbor](media:hashA)" })];
+    const view = async (env: NodeJS.ProcessEnv) =>
+      (
+        await new HomeService(testConfig(env), () => FACTS, ready, {
+          news: { current: () => posts, bodyHtml: newsBodyHtml },
+        }).view()
+      ).news[0]?.html;
+    expect(await view({ BEACON_MEDIA: "on" })).toContain('<img src="/media/hashA"');
+    expect(await view({})).toBe("<p>The harbor</p>");
+  });
+
+  it("gives a body only to the pinned posts and the latest few, in feed order", () => {
+    const posts = [post("p", { pinned: true }), ...["a", "b", "c", "d"].map((id) => post(id))];
+    const items = homeNews(posts, () => "<p>x</p>");
+    expect(items.map((i) => [i.id, i.html !== undefined])).toEqual([
+      ["p", true],
+      ["a", true],
+      ["b", true],
+      ["c", true],
+      ["d", false],
+    ]);
+  });
+
+  it("leaves the section out when there is no news", async () => {
+    const html = renderHome(await new HomeService(testConfig({}), () => FACTS, ready).view());
+    expect(html).not.toContain('<section class="news"');
+  });
+
+  it("lets images through from a media CDN's origin", () => {
+    expect(contentSecurityPolicy(undefined, "https://cdn.example/beacon")).toContain(
+      "img-src 'self' data: blob: https://cdn.example;",
+    );
+  });
+});

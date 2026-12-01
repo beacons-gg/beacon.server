@@ -1,9 +1,10 @@
 import type { Store } from "@beaconsgg/policy-engine";
 import type { GlobalId } from "@beaconsgg/protocol-types";
 import QRCode from "qrcode";
-import type { ServerConfig } from "../config";
+import { publicOrigin, type ServerConfig } from "../config";
+import type { NewsService } from "../news/news.service";
 import type { DescriptorFacts } from "../server-identity";
-import { buildHomeView, placesShown, statsShown, type HomeView } from "./home.view";
+import { buildHomeView, homeNews, placesShown, statsShown, type HomeView } from "./home.view";
 
 /** The room counts the home page shows; the Postgres store answers both. */
 export interface RoomActivity {
@@ -62,10 +63,17 @@ class CachedCount<T> {
   }
 }
 
-/** The counts the home page shows, where the store can give them; `now` is for tests. */
+/** The news the home page reads: the current posts and each one's rendered body. */
+export type HomeNews = Pick<NewsService, "current" | "bodyHtml">;
+
+/**
+ * The counts the home page shows where the store can give them, and the news. `now` is for
+ * tests.
+ */
 export interface HomeCounts {
   rooms?: RoomActivity | undefined;
   placeCount?: PlaceCount | undefined;
+  news?: HomeNews | undefined;
   now?: () => number;
 }
 
@@ -78,13 +86,17 @@ export class HomeService {
   private qr: { origin: string; svg: string } | undefined;
   private readonly roomCounts: CachedCount<{ total: number; changedThisMonth: number }> | undefined;
   private readonly placeTotal: CachedCount<number> | undefined;
+  private readonly news: HomeNews | undefined;
+  private readonly now: () => number;
 
   constructor(
     private readonly config: ServerConfig,
     private readonly facts: () => DescriptorFacts,
     private readonly store: Pick<Store, "getRoom">,
-    { rooms, placeCount, now = Date.now }: HomeCounts = {},
+    { rooms, placeCount, news, now = Date.now }: HomeCounts = {},
   ) {
+    this.news = news;
+    this.now = now;
     this.roomCounts = rooms
       ? new CachedCount(async () => {
           const [total, changedThisMonth] = await Promise.all([
@@ -98,7 +110,7 @@ export class HomeService {
   }
 
   async view(): Promise<HomeView> {
-    const origin = this.config.publicUrl.replace(/\/+$/, "");
+    const origin = publicOrigin(this.config);
     const facts = this.facts();
     // Counted only where the page shows the number.
     const [ready, rooms, places, qrSvg] = await Promise.all([
@@ -109,7 +121,14 @@ export class HomeService {
       placesShown(this.config, facts) ? this.placeTotal?.get() : undefined,
       this.qrFor(origin),
     ]);
-    return buildHomeView({ facts, config: this.config, ready, rooms, places, qrSvg });
+    // Read per view from the in-memory feed, so a post shows the moment it is published. Each body
+    // is rendered once and kept by the news service; its images are same-origin paths.
+    const feed = this.news;
+    const mediaEnabled = this.config.mediaEnabled;
+    const news = feed
+      ? homeNews(feed.current(this.now()), (p) => feed.bodyHtml(p, "", mediaEnabled))
+      : [];
+    return buildHomeView({ facts, config: this.config, ready, rooms, places, qrSvg, news });
   }
 
   private async ready(): Promise<boolean> {

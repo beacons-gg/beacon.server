@@ -1,6 +1,8 @@
 import { cellBounds } from "@beaconsgg/geo";
+import type { NewsPost } from "@beaconsgg/protocol-types";
 import type { ServerConfig } from "../config";
-import type { DescriptorFacts } from "../server-identity";
+import { publicOrigin } from "../config";
+import { displayName, type DescriptorFacts } from "../server-identity";
 
 /**
  * What the home page shows (`GET /` for a browser): this server as its signed descriptor states it,
@@ -48,6 +50,54 @@ export interface HomeView {
   /** Where the server's source code is: the AGPL's offer of the source (`BEACON_SOURCE_URL`). */
   sourceUrl: string | undefined;
   docsPath: string | undefined;
+  /** Every current post: pinned posts and the latest few in full, the rest by title. */
+  news: HomeNewsItem[];
+}
+
+/** One news post as the home page shows it. */
+export interface HomeNewsItem {
+  id: string;
+  title: string;
+  kind: string;
+  pinned: boolean;
+  /** The day it was published, `YYYY-MM-DD`. */
+  date: string;
+  /** The games it is for; empty for every game. */
+  games: string[];
+  /**
+   * The body rendered by beacon.core's `newsToHtml`, which escapes every text node. Absent for a
+   * post the page lists by title only.
+   */
+  html?: string;
+}
+
+/** How many posts besides the pinned ones the page shows. */
+export const HOME_NEWS_LATEST = 3;
+
+/**
+ * The news the home page shows, from `posts` in feed order (pinned first, then the newest), so
+ * every pinned post and the latest {@link HOME_NEWS_LATEST} others come first and carry their body
+ * as HTML (`html` renders it). Every other post is shown by its title. Each post is on the page
+ * under `#news-<id>`, the link its RSS item carries.
+ *
+ * The service renders an image as the same-origin `/media/<hash>`, which the page's
+ * `img-src 'self'` admits. A media backend that redirects to a CDN needs the CDN's origin in
+ * `img-src` too, which `contentSecurityPolicy` adds when `BEACON_MEDIA_CDN_URL` is set.
+ */
+export function homeNews(
+  posts: readonly NewsPost[],
+  html: (post: NewsPost) => string,
+): HomeNewsItem[] {
+  const full = posts.filter((p) => p.pinned).length + HOME_NEWS_LATEST;
+  return posts.map((p, i) => ({
+    id: p.id,
+    title: p.title,
+    kind: p.kind,
+    pinned: p.pinned,
+    date: p.publishedAt.slice(0, 10),
+    games: p.games ?? [],
+    ...(i < full ? { html: html(p) } : {}),
+  }));
 }
 
 /**
@@ -114,12 +164,13 @@ export function buildHomeView(input: {
   rooms: { total: number; changedThisMonth: number } | undefined;
   places: number | undefined;
   qrSvg: string;
+  news?: HomeNewsItem[];
 }): HomeView {
   const { facts, config } = input;
-  const origin = config.publicUrl.replace(/\/+$/, "");
+  const origin = publicOrigin(config);
   const capabilities = facts.capabilities ?? [];
   return {
-    name: facts.name ?? facts.host,
+    name: displayName(facts),
     description: facts.description,
     hasContact: (facts.contact?.trim() ?? "") !== "",
     origin,
@@ -142,5 +193,6 @@ export function buildHomeView(input: {
     mapTiles: config.homeMapTiles,
     sourceUrl: config.sourceUrl,
     docsPath: config.docsEnabled ? `/${config.docsPath}` : undefined,
+    news: input.news ?? [],
   };
 }

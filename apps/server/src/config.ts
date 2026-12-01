@@ -9,6 +9,7 @@ import {
   gameSlugSchema,
   MAX_GAME_SLUG_LEN,
   MAX_MAILBOX_BODY,
+  NEWS_MARKER,
   serverAccessLevelSchema,
   type ServerAccessLevel,
 } from "@beaconsgg/protocol-types";
@@ -524,6 +525,11 @@ function missingDatabaseUrl(dbPath: string | undefined): string {
  *   see {@link missingDatabaseUrl}).
  * - `BEACON_PG_POOL_SIZE` (default 10), `BEACON_MAX_NONCES` (default 50k).
  */
+/** The server's public URL without a trailing slash: the origin its pages and feeds link under. */
+export function publicOrigin(config: Pick<ServerConfig, "publicUrl">): string {
+  return config.publicUrl.replace(/\/+$/, "");
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   // First, and over the same environment the guards and gateways read directly: boot runs this
   // before any of them is built, so a retired name stops the server whichever code reads it.
@@ -757,5 +763,8 @@ export function deriveCapabilities(c: CapabilityInputs): string[] {
     ...ENGINE_MARKERS,
     // This build enforces `accessLevel` and takes the `access.*` ops, at every level.
     ACCESS_MARKER,
+    // This build serves a news feed at `GET /server/news`, always: a server with no posts serves
+    // an empty one.
+    NEWS_MARKER,
   ];
 }
