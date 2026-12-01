@@ -2,6 +2,7 @@ import { verifyRoomProvenance, verifyItemProvenance } from "@beaconsgg/identity"
 import {
   assertValidPolicyRules,
   DerivedRangeError,
+  SeededItemError,
   grantRulesOf,
   PlaceConflictError,
 } from "@beaconsgg/policy-engine";
@@ -187,7 +188,7 @@ export class RoomsController {
       }
       // The initial derived state is out of range (an untrusted seeded numeric overflowed, or a phase
       // transition lands past the transition horizon): a clean 400 carrying the reason, not a 500.
-      if (err instanceof DerivedRangeError) {
+      if (err instanceof DerivedRangeError || err instanceof SeededItemError) {
         badRequest(err.message);
       }
       // Rules were pre-validated, so a throw here is infrastructure (store/pool). Surface it as a 500

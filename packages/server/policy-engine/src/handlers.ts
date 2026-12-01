@@ -1,6 +1,12 @@
-import { accepts, withinCapacity, type AcceptCandidate } from "@beaconsgg/jsonlogic-profile";
+import {
+  accepts,
+  acceptsMinter,
+  withinCapacity,
+  type AcceptCandidate,
+} from "@beaconsgg/jsonlogic-profile";
 import { verifyItemProvenance } from "@beaconsgg/identity";
 import {
+  activeReactions,
   opaqueItemSchema,
   parseDuration,
   reactParamsSchema,
@@ -55,9 +61,19 @@ const ALREADY_HELD: ErrorResult = {
  * signature over `{unique, ...birth}`, so no unsigned or forged item ever enters shared state
  * (provenance powers client-local trust/block lists, §9). Then the room's `accept` predicate must
  * take it. The engine never interprets the item's game payload: it verifies the signature and reads
- * only `unique`/`owner`/`match`. Returns the refusal, or `undefined` when the item may enter.
+ * only `unique`/`owner`/`match`, plus `birth.match` under `accept.mintedBy` (`acceptsMinter`).
+ * Returns the refusal, or `undefined` when the item may enter.
  */
 function checkIncomingItem(ctx: OpContext, item: OpaqueItem): ErrorResult | undefined {
+  // `accept.mintedBy` first: it reads the minter's key and compares `match` with `birth.match`, so
+  // an item from an unlisted key costs no signature check.
+  if (!acceptsMinter(ctx.room.policy.accept, item)) {
+    return {
+      ok: false,
+      error: "denied",
+      message: "accept.mintedBy: a listed key must mint the item, with match signed in birth.match",
+    };
+  }
   if (!verifyItemProvenance({ unique: item.unique, birth: item.birth }, item.mintedBy)) {
     return {
       ok: false,
@@ -134,7 +150,9 @@ function findItem(
  * The accept candidate for an item — its generic `match` projection (`{class, levels, tags}`). The
  * accept gate is a structural/consistency gate, **not** anti-cheat: `match` is self-attested, so
  * under radical trust a dishonest client could spoof it either way (beacon.core
- * `doc/spec/identity.md` §3). An item with no `match` matches only an unconstrained accept.
+ * `doc/spec/identity.md` §3). The exception is a room with `accept.mintedBy`, where
+ * `checkIncomingItem` first holds `match` to the minter's signed `birth.match`. An item with no
+ * `match` matches only an unconstrained accept.
  */
 function toCandidate(item: OpaqueItem): AcceptCandidate {
   // `match` is the AcceptCandidate shape (class/levels/tags); the cast bridges the present-but-undefined
@@ -351,8 +369,7 @@ export function handleReact(ctx: OpContext): HandlerResult {
   const rule = ctx.room.policy.ops[ctx.env.op];
   const ttlSec = rule?.ttl === undefined ? undefined : parseDuration(rule.ttl);
   const stored = getReactions(ctx.room.state);
-  const reactions =
-    ttlSec === undefined ? stored : stored.filter((r) => r.at + ttlSec > ctx.nowSec);
+  const reactions = activeReactions(ctx.room, ctx.nowSec); // the expiry rule clients apply too
 
   // Already reacted to this target? Idempotent when it is the same kind, refused when it is another
   // — checked before the ledger bound, so a repeat never meets `full`. Without a ttl the repeat also

@@ -8766,6 +8766,15 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "mintedBy": {
+                "minItems": 1,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{6,64}$"
+                }
               }
             },
             "additionalProperties": false

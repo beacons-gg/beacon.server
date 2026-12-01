@@ -8,6 +8,7 @@ import {
   type OpaqueItem,
   parseDuration,
   type Policy,
+  roomPhase,
   type Reaction,
   type Room,
   TRANSITION_HORIZON_SEC,
@@ -209,22 +210,13 @@ function contentsOf(state: Record<string, unknown>): OpaqueItem[] {
  * The phase a room *should* be in at `nowSec`, from its lifecycle + derived timestamps.
  * Clock-authoritative — used to gate ops, so a contribution can't sneak in after `lockAt`
  * even if the broadcast tick hasn't fired yet. Non-lifecycle rooms return their stored phase.
+ *
+ * The walk is `roomPhase` from `@beaconsgg/protocol-types`, the same function a client calls, so
+ * a client and the gate can't disagree. A lifecycle with no phases reads as `""`, like the
+ * `phases[0] ?? ""` the engine stores at placement.
  */
 export function effectivePhase(room: Room, nowSec: number): string | undefined {
-  const lc = room.policy.lifecycle;
-  if (!lc) {
-    const p = room.state["phase"];
-    return typeof p === "string" ? p : undefined;
-  }
-  let phase = lc.phases[0] ?? "";
-  for (let i = 1; i < lc.phases.length; i++) {
-    const next = lc.phases[i] as string;
-    const key = lc.transitions[next];
-    const at = key !== undefined ? room.state[key] : undefined;
-    if (typeof at === "number" && nowSec >= at) phase = next;
-    else break; // phases are ordered; stop at the first transition that hasn't fired
-  }
-  return phase;
+  return roomPhase(room, nowSec) ?? (room.policy.lifecycle ? "" : undefined);
 }
 
 export function lastPhase(room: Room): string | undefined {

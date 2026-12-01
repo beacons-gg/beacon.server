@@ -1,4 +1,4 @@
-import { createWallet, signOpWithWallet, type Wallet } from "@beaconsgg/identity";
+import { accountMinter, createWallet, signOpWithWallet, type Wallet } from "@beaconsgg/identity";
 import {
   ANY_GAME,
   type OpaqueItem,
@@ -8,7 +8,15 @@ import {
 } from "@beaconsgg/protocol-types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { nextTransitionAt, PlaceConflictError, PolicyEngine } from "../index";
-import { bagPolicy, InMemoryStore, nonce, roomMintedBy, token, TEST_GAME } from "../testing";
+import {
+  bagPolicy,
+  InMemoryStore,
+  MINTER_DID,
+  nonce,
+  roomMintedBy,
+  token,
+  TEST_GAME,
+} from "../testing";
 
 // ── Test helpers ── (the generic policies and signed items come from `../testing`)
 
@@ -159,6 +167,24 @@ describe("PolicyEngine — Jar lifecycle", () => {
       expect((room.state["contents"] as OpaqueItem[]).map((r) => r.unique)).toEqual(["seed"]);
     });
 
+    it("rejects a PLACEMENT seeded with contents its own accept.mintedBy refuses", async () => {
+      const policy = bagPolicy({ accept: { mintedBy: [MINTER_DID] } });
+      const place = (id: string, seed: OpaqueItem) =>
+        engine.placeRoom({
+          game: TEST_GAME,
+          id,
+          type: "jar",
+          location: { lat: 47.61, lng: -122.34 },
+          policy,
+          placedBy: alice.account.did,
+          mintedBy: roomMintedBy(id, "jar", policy, alice),
+          state: { contents: [seed] },
+        });
+      await expect(place("jar-m1@beacon.example", item("seed"))).rejects.toThrow(/mintedBy/);
+      const room = await place("jar-m2@beacon.example", token("seed", {}, { signMatch: true }));
+      expect((room.state["contents"] as OpaqueItem[]).map((r) => r.unique)).toEqual(["seed"]);
+    });
+
     it("rejects a PLACEMENT whose container mintedBy doesn't match the room identity {unique, kind}", async () => {
       await expect(
         engine.placeRoom({
@@ -287,6 +313,48 @@ describe("PolicyEngine — structural & policy checks", () => {
     expect(bad.result).toMatchObject({ ok: false, error: "denied" });
     const good = await engine.applyOp(op(alice, "add", { item: item("r2", "Coin") }));
     expect(good.result).toMatchObject({ ok: true });
+  });
+
+  describe("accept.mintedBy", () => {
+    const coin = (unique: string, minter?: ReturnType<typeof accountMinter>) =>
+      token(unique, { value: 1 }, { cls: "Coin", signMatch: true, ...(minter ? { minter } : {}) });
+    const add = async (item: OpaqueItem) =>
+      (await engine.applyOp(op(alice, "add", { item }))).result;
+
+    it("admits a coin a listed key minted with its match signed, and refuses the rest", async () => {
+      await placeJar(engine, alice, { accept: { class: ["Coin"], mintedBy: [MINTER_DID] } });
+      expect(await add(coin("c1"))).toMatchObject({ ok: true });
+      // The player's own coin, a coin whose match the minter didn't sign, and a real coin whose
+      // match a holder raised: all refused before any signature check.
+      const raised = { ...coin("c4"), match: { class: "Coin", levels: { value: 1000 } } };
+      for (const refused of [
+        coin("c2", accountMinter(alice.account)),
+        item("c3", "Coin"),
+        raised,
+      ]) {
+        expect(await add(refused)).toMatchObject({ ok: false, error: "denied" });
+      }
+    });
+
+    it("still needs a signature that verifies", async () => {
+      await placeJar(engine, alice, { accept: { mintedBy: [MINTER_DID] } });
+      expect(await add({ ...coin("c5"), unique: "c6" })).toMatchObject({
+        ok: false,
+        error: "invalid",
+      });
+    });
+
+    it("gates contribute the same way", async () => {
+      const vault: Policy = {
+        ops: { contribute: { role: "public" } },
+        accept: { mintedBy: [MINTER_DID] },
+      };
+      await placeJar(engine, alice, {}, vault);
+      const give = async (item: OpaqueItem) =>
+        (await engine.applyOp(op(alice, "contribute", { item }))).result;
+      expect(await give(coin("v1"))).toMatchObject({ ok: true });
+      expect(await give(item("v2"))).toMatchObject({ ok: false, error: "denied" });
+    });
   });
 
   it("rejects an op on a missing room (`unknownRoom`)", async () => {

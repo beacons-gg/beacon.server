@@ -97,16 +97,17 @@ export function token(
     cls = "Token",
     tags,
     minter = accountMinter(MINTER),
-  }: { cls?: string; tags?: Record<string, string[]>; minter?: Minter } = {},
+    signMatch = false,
+  }: { cls?: string; tags?: Record<string, string[]>; minter?: Minter; signMatch?: boolean } = {},
 ): OpaqueItem {
-  const birth = { class: cls };
-  return {
-    unique,
-    birth,
-    match: { class: cls, levels, ...(tags ? { tags } : {}) },
-    mintedBy: signItemProvenance({ unique, birth }, minter),
-  };
+  const match = { class: cls, levels, ...(tags ? { tags } : {}) };
+  // `signMatch` copies `match` into `birth`, so the minter's signature covers it (`accept.mintedBy`).
+  const birth = signMatch ? { class: cls, match } : { class: cls };
+  return { unique, birth, match, mintedBy: signItemProvenance({ unique, birth }, minter) };
 }
+
+/** The key {@link token} and {@link reward} sign with unless a test passes another. */
+export const MINTER_DID = MINTER.did;
 
 /**
  * The items an op's grant rules paid, `[]` when it paid nothing. Throws on a refused op, so a test

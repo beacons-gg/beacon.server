@@ -36,7 +36,8 @@ places:
 - **`accept`.** A room's `accept` rule reads the item's generic **`match` projection**
   (`{class, levels, tags}`) and never the payload. So admission by category stays on the server
   without the server understanding the fields. The gate is structural and isn't an anti-cheat
-  measure.
+  measure. `accept.mintedBy` is the one place the engine reads into `birth`: `acceptsMinter`
+  compares `birth.match` with `match`, so the attributes are the ones the minter signed.
 - **`derived`.** A derived aggregate reads numbers from `match.levels` through the JSONLogic `sum`,
   `min`, `max` and `count` aggregators. A timed room's lock and unlock times are one example. All
   four aggregators share one `levelValue` path. A conformance vector for `sum` in

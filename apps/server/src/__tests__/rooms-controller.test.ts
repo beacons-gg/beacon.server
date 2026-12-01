@@ -6,7 +6,7 @@ import {
   walletMinter,
 } from "@beaconsgg/identity";
 import { bagPolicy, ladderPolicy, reward } from "@beaconsgg/policy-engine/testing";
-import { DerivedRangeError, PlaceConflictError } from "@beaconsgg/policy-engine";
+import { DerivedRangeError, PlaceConflictError, SeededItemError } from "@beaconsgg/policy-engine";
 import {
   MAX_REACTION_KIND_LEN,
   MAX_REACTION_TARGET_LEN,
@@ -442,6 +442,16 @@ describe("RoomsController.place — error classification", () => {
     const reason = "the locked transition (lockAt) would be more than 10 years after placement";
     const rooms = {
       place: () => Promise.reject(new DerivedRangeError(reason)),
+    } as unknown as RoomsService;
+    const err = await rejectedWith(() => controllerFor(rooms).place(placeEnv()));
+    expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+    expect(JSON.stringify(err.getResponse())).toContain(reason);
+  });
+
+  it("maps a SeededItemError from place() to a 400, such as contents accept.mintedBy refuses", async () => {
+    const reason = "placement contents include an item that accept.mintedBy refuses";
+    const rooms = {
+      place: () => Promise.reject(new SeededItemError(reason)),
     } as unknown as RoomsService;
     const err = await rejectedWith(() => controllerFor(rooms).place(placeEnv()));
     expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
