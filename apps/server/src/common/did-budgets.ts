@@ -12,21 +12,26 @@ import { DidRateLimiter, envLimiter } from "./did-rate-limit";
  * which resets the budget for free. The IP guard stays as the outer bound on unverified traffic;
  * this is the inner bound on a known account.
  *
- * **Two classes, because background and player-initiated writes have different shapes.** Pooling
- * them is what produces the confusing failure the IP guard's breach log exists to diagnose: a
- * runaway scout heartbeat drains the shared budget, and an unrelated jar take is what fails.
+ * **Separate classes, because background and player-initiated writes have different shapes.**
+ * Pooling them is what produces the confusing failure the IP guard's breach log exists to diagnose:
+ * a runaway scout heartbeat drains the shared budget, and an unrelated jar take is what fails.
  *
  * | Class      | Covers                              | Knobs                          | Default |
  * | ---------- | ----------------------------------- | ------------------------------ | ------- |
  * | **player** | `place`, and every signed room op   | `BEACON_OP_RATE_LIMIT_*`       | 120/60s |
  * | **relay**  | `POST /scouts` (`report`, `cancel`) | `BEACON_SCOUT_RATE_LIMIT_*`    | 120/60s |
  * | _override_ | `react`, on top of the player class | `BEACON_REACT_RATE_LIMIT_*`    | 60/60s  |
+ * | **report** | `POST /reports` (`reports.file`)    | `BEACON_REPORT_RATE_LIMIT_*`   | 10/60s  |
  *
- * Both defaults are sized from what the client actually does, not guessed. The relay heartbeat is
- * one POST per deployed scout per covering server per minute (`RELAY_MS` in `useMyScoutSync`), so
- * ten scouts across three servers sits at 30 a minute and 120 leaves four times the headroom that
- * honest play needs. Player writes are human-paced: 120 a minute is far past tapping through a
- * capsule and far short of a script.
+ * Reports have a class of their own so that a flood of them can't spend a player's game writes, and
+ * so that a player who has run out of game writes can still report. Ten a minute is far past a
+ * person reporting what they see and far short of a script.
+ *
+ * The first two defaults are sized from what the client actually does, not guessed. The relay
+ * heartbeat is one POST per deployed scout per covering server per minute (`RELAY_MS` in
+ * `useMyScoutSync`), so ten scouts across three servers sits at 30 a minute and 120 leaves four
+ * times the headroom that honest play needs. Player writes are human-paced: 120 a minute is far
+ * past tapping through a capsule and far short of a script.
  *
  * A per-op **override can only ever tighten**. An op charges its class budget *and* its override
  * and must pass both, so an override is never a way to buy room beyond the class ceiling.
@@ -51,6 +56,9 @@ export class DidBudgets {
 
   /** Background relay traffic: the scout heartbeat and its cancel. */
   private readonly relay = envLimiter("BEACON_SCOUT_RATE_LIMIT", 120);
+
+  /** Player reports: a filing, new or again. */
+  private readonly report = envLimiter("BEACON_REPORT_RATE_LIMIT", 10);
 
   /**
    * Ops that need a tighter budget than the player class gives them. `react` is the one a bored
@@ -80,5 +88,10 @@ export class DidBudgets {
   /** Charge one scout relay write (`report` or `cancel`). True when it is within budget. */
   allowRelayWrite(actor: string): boolean {
     return this.relay.check(actor);
+  }
+
+  /** Charge one report filing (`reports.file`). True when it is within budget. */
+  allowReportWrite(actor: string): boolean {
+    return this.report.check(actor);
   }
 }

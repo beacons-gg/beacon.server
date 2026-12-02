@@ -35,6 +35,7 @@ import {
   memoryNonces,
   MemoryPlaceStore,
   memoryProfiles,
+  MemoryReportStore,
   MemorySettingsStore,
 } from "./memory-stores";
 
@@ -70,6 +71,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
   const gate = new AdminGate(testSignedRequestGate({ blocklist, revokedDevices }), nonce, admins);
   const rooms = new InMemoryStore();
   const places = new MemoryPlaceStore();
+  const reports = new MemoryReportStore();
 
   // A real MediaService over an in-memory blob map, so media.remove is exercised end-to-end.
   const { blob, blobs } = memoryBlobStore();
@@ -103,6 +105,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
       () => FACTS,
       () => false,
       () => 0,
+      () => reports.countOpen(),
     ),
     nonce,
     roomsService,
@@ -124,6 +127,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
     blobs,
     mediaService,
     removedRooms,
+    reports,
   };
 }
 
@@ -186,7 +190,24 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
 
   it("returns descriptor facts + live counts from every store, wire-valid", async () => {
     const admin = createWallet();
-    const { controller, rooms, profiles, media, places } = setup([admin.account.did]);
+    const { controller, rooms, profiles, media, places, reports } = setup([admin.account.did]);
+
+    // Two open reports and a resolved one: the count is of the open ones.
+    const filing = (id: string, did: string) => ({
+      id,
+      reporter: "did:key:zReporter" as DidKey,
+      target: { type: "player" as const, did: did as DidKey },
+      reason: "spam" as const,
+      snapshot: {},
+      filedAt: T0,
+    });
+    await reports.file(filing("01JZ0000000000000000000001", "did:key:zA"));
+    await reports.file(filing("01JZ0000000000000000000002", "did:key:zB"));
+    await reports.resolveOpen(
+      { target: { type: "player", did: "did:key:zB" as DidKey } },
+      { state: "dismissed", resolution: { action: "none", by: admin.account.did, at: T0 } },
+    );
+    await reports.file(filing("01JZ0000000000000000000003", "did:key:zC"));
 
     await rooms.commit([
       { kind: "putRoom", room: makeJarRoom("a@test.example") },
@@ -245,6 +266,7 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       mediaBytes: 30,
       mediaUnreviewed: 2,
       accessPending: 0,
+      reportsOpen: 2,
     });
   });
 
@@ -258,6 +280,7 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       () => FACTS,
       () => false,
       () => 0,
+      () => Promise.resolve(0),
       500_000_000,
     );
     const status = await limited.status();
@@ -270,6 +293,7 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       () => FACTS,
       () => false,
       () => 0,
+      () => Promise.resolve(0),
     ).status();
     expect("mediaLimitBytes" in unlimited.counts).toBe(false);
   });
@@ -285,6 +309,7 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       () => FACTS,
       () => locked,
       () => 0,
+      () => Promise.resolve(0),
     );
     expect(adminStatusSchema.parse(await status.status()).writeLocked).toBe(false);
     locked = true;

@@ -140,7 +140,7 @@ describe("the declared schemas accept what the server actually ships", () => {
   });
 });
 
-/** Every field's declared variable: the runtime 42 from their specs, the deploy 29 from the table. */
+/** Every field's declared variable: the runtime 43 from their specs, the deploy 29 from the table. */
 const ENV_NAMES: Record<string, string> = {
   ...Object.fromEntries(RUNTIME_SETTING_KEYS.map((key) => [key, SETTING_SPECS[key].env])),
   ...Object.fromEntries(DEPLOY_TIME_KEYS.map((key) => [key, DEPLOY_TIME_FIELDS[key].env])),

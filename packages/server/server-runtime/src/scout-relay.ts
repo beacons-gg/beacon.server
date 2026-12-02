@@ -146,6 +146,12 @@ export class ScoutRelay {
     return { ok: true };
   }
 
+  /** The scout's current report, or `undefined` when there is none or it expired by `nowMs`. */
+  get(unique: string, nowMs: number): ScoutReport | undefined {
+    const scout = this.scouts.get(unique);
+    return scout && Date.parse(scout.expiresAt) > nowMs ? scout : undefined;
+  }
+
   /** Age out reports past their `expiresAt`; the caller invokes this on an interval. */
   sweepExpired(nowMs: number): void {
     for (const [unique, scout] of this.scouts) {

@@ -17,6 +17,8 @@ import {
   adminNewsPostParamsSchema,
   adminNewsRemoveParamsSchema,
   adminNewsUpdateParamsSchema,
+  adminReportsFetchParamsSchema,
+  adminReportsResolveParamsSchema,
   adminRestoreInspectParamsSchema,
   adminRestoreStartParamsSchema,
   adminRoomRemoveParamsSchema,
@@ -48,6 +50,8 @@ import {
   placeSnapshotCancelParamsSchema,
   placeSnapshotsFetchParamsSchema,
   placeSourceRetireParamsSchema,
+  reportsFileParamsSchema,
+  reportsMineParamsSchema,
   scoutCancelParamsSchema,
   scoutReportParamsSchema,
 } from "@beaconsgg/protocol-types";
@@ -111,6 +115,9 @@ export const SIGNED_ROUTES = {
   "access/request": op("access.request", accessRequestParamsSchema),
   "access/status": op("access.status", accessStatusParamsSchema),
 
+  reports: op("reports.file", reportsFileParamsSchema),
+  "reports/mine": op("reports.mine", reportsMineParamsSchema),
+
   "places/propose": op("places.propose", placeProposeParamsSchema),
   "places/proposals/fetch": op("places.proposals.fetch", placeProposalsFetchParamsSchema),
   "places/admin/sources/retire": op("places.source.retire", placeSourceRetireParamsSchema),
@@ -157,6 +164,8 @@ export const SIGNED_ROUTES = {
   "admin/news/update": op("admin.news.update", adminNewsUpdateParamsSchema),
   "admin/news/remove": op("admin.news.remove", adminNewsRemoveParamsSchema),
   "admin/news/fetch": op("admin.news.fetch", adminNewsFetchParamsSchema),
+  "admin/reports/fetch": op("admin.reports.fetch", adminReportsFetchParamsSchema),
+  "admin/reports/resolve": op("admin.reports.resolve", adminReportsResolveParamsSchema),
   "admin/settings/get": op("admin.settings.get", adminSettingsGetParamsSchema),
   "admin/settings/set": op("admin.settings.set", adminSettingsSetParamsSchema),
   "admin/settings/reset": op("admin.settings.reset", adminSettingsResetParamsSchema),

@@ -2,6 +2,7 @@ import { sha256Base64url } from "@beaconsgg/identity";
 import { type DidKey, type MediaPutParams, formatGlobalId } from "@beaconsgg/protocol-types";
 import { Injectable, type OnModuleDestroy } from "@nestjs/common";
 import { DidRateLimiter } from "../common/did-rate-limit";
+import { decodeCursor, encodeCursor } from "../common/keyset-cursor";
 import { containsPrivacyMetadata } from "../common/media-metadata";
 import type { ServerConfig } from "../config";
 import { liveView } from "../settings/live-config";
@@ -11,27 +12,14 @@ import type { BlobLocation, MediaBlobStore } from "./media-blob";
 /** Default page size for the admin media list when a request omits `limit` (`doc/spec/admin-api.md` §3). */
 export const MEDIA_LIST_DEFAULT_LIMIT = 50;
 
-/** Encode a keyset cursor as one opaque base64url token — the wire never sees its `(uploadedAt, hash, size)` shape. */
+/** The media list's keyset cursor as one opaque token (`common/keyset-cursor.ts`). */
 export function encodeMediaCursor(c: MediaCursor): string {
-  return Buffer.from(JSON.stringify([c.uploadedAt, c.hash, c.size])).toString("base64url");
+  return encodeCursor([c.uploadedAt, c.hash, c.size]);
 }
-/** Decode an opaque cursor token back to `(uploadedAt, hash, size)`; `undefined` if malformed (the controller 400s). */
+/** A token back to `(uploadedAt, hash, size)`; `undefined` if malformed (the controller 400s). */
 export function decodeMediaCursor(token: string): MediaCursor | undefined {
-  try {
-    const parsed: unknown = JSON.parse(Buffer.from(token, "base64url").toString("utf8"));
-    if (
-      Array.isArray(parsed) &&
-      parsed.length === 3 &&
-      typeof parsed[0] === "string" &&
-      typeof parsed[1] === "string" &&
-      typeof parsed[2] === "number"
-    ) {
-      return { uploadedAt: parsed[0], hash: parsed[1], size: parsed[2] };
-    }
-  } catch {
-    // malformed base64/JSON → an invalid cursor
-  }
-  return undefined;
+  const values = decodeCursor(token, ["string", "string", "number"]);
+  return values && { uploadedAt: values[0], hash: values[1], size: values[2] };
 }
 
 /** The media knobs the service needs, lifted out of {@link ServerConfig} so it's easy to test. */

@@ -16,6 +16,7 @@ import type {
   AccessEntry,
   BackupRun,
   BlockEntry,
+  DidKey,
   GeocodeResult,
   MailboxMessage,
   ProfileDoc,
@@ -35,6 +36,20 @@ import {
 import type { NewsStore, StoredNewsPost } from "../stores/news-store";
 import type { NonceKey, NonceStore } from "../stores/nonce-store";
 import type { ProfileStore } from "../stores/profile-store";
+import {
+  type OpenReportCounts,
+  type ReportFiling,
+  type ReportListQuery,
+  type ReportOutcome,
+  type ReportPage,
+  type ReportRefiling,
+  type ReportScope,
+  type ReportStore,
+  type StoredReport,
+  type StoredReportTarget,
+  reportTargetKey,
+  toReportPage,
+} from "../stores/report-store";
 import {
   decodeValue,
   encodeValue,
@@ -85,6 +100,111 @@ export class MemoryNewsStore implements NewsStore {
   }
   all(): Promise<StoredNewsPost[]> {
     return Promise.resolve([...this.byId.values()].sort((a, b) => cmp(a.id, b.id)).map(copyPost));
+  }
+}
+
+/** A copy of a report, its target, snapshot and resolution copied too, as a row read back would be. */
+const copyReport = (r: StoredReport): StoredReport => JSON.parse(JSON.stringify(r)) as StoredReport;
+
+/** The latest filed first, by `filedAt` and then `id`, both descending. */
+const latestFirst = (a: StoredReport, b: StoredReport): number =>
+  cmp(b.filedAt, a.filedAt) || cmp(b.id, a.id);
+
+/** Whether `report` is open and in `scope`, as the Postgres store's resolve matches in SQL. */
+function inReportScope(report: StoredReport, scope: ReportScope): boolean {
+  if (report.state !== "open") return false;
+  if (scope.filedBefore !== undefined && cmp(report.filedAt, scope.filedBefore) > 0) return false;
+  const t = report.target;
+  return (
+    reportTargetKey(t) === reportTargetKey(scope.target) ||
+    (t.type === "item" && t.room === scope.itemsInRoom) ||
+    (scope.scoutsOwnedBy !== undefined && report.targetOwner === scope.scoutsOwnedBy)
+  );
+}
+
+/** In-memory {@link ReportStore}, in the interface's order. */
+export class MemoryReportStore implements ReportStore {
+  private readonly byId = new Map<string, StoredReport>();
+
+  /** The reporter's open report on `target`, as the unique index finds it. */
+  private open(reporter: string, target: StoredReportTarget): StoredReport | undefined {
+    const key = reportTargetKey(target);
+    return [...this.byId.values()].find(
+      (r) => r.state === "open" && r.reporter === reporter && reportTargetKey(r.target) === key,
+    );
+  }
+
+  file(filing: ReportFiling): Promise<void> {
+    // The refusals the primary key and the unique index make.
+    if (this.byId.has(filing.id) || this.open(filing.reporter, filing.target)) {
+      return Promise.reject(new Error("duplicate report"));
+    }
+    this.byId.set(filing.id, copyReport({ ...filing, state: "open" }));
+    return Promise.resolve();
+  }
+  refile(
+    reporter: DidKey,
+    target: StoredReportTarget,
+    refiling: ReportRefiling,
+  ): Promise<string | undefined> {
+    const open = this.open(reporter, target);
+    if (open === undefined) return Promise.resolve(undefined);
+    const { game: _game, note: _note, ...rest } = open;
+    this.byId.set(open.id, copyReport({ ...rest, ...refiling }));
+    return Promise.resolve(open.id);
+  }
+  list(q: ReportListQuery): Promise<ReportPage> {
+    const key = q.target === undefined ? undefined : reportTargetKey(q.target);
+    const rows = [...this.byId.values()]
+      .filter(
+        (r) =>
+          (q.reporter === undefined || r.reporter === q.reporter) &&
+          (key === undefined || reportTargetKey(r.target) === key) &&
+          (q.state === undefined || (q.state === "open") === (r.state === "open")) &&
+          (q.cursor === undefined ||
+            (cmp(r.filedAt, q.cursor.filedAt) || cmp(r.id, q.cursor.id)) < 0),
+      )
+      .sort(latestFirst)
+      .slice(0, q.limit + 1)
+      .map((r) => {
+        const copy = copyReport(r);
+        if (q.withoutSnapshots) delete copy.snapshot;
+        return copy;
+      });
+    return Promise.resolve(toReportPage(rows, q.limit));
+  }
+  resolveOpen(scope: ReportScope, outcome: ReportOutcome): Promise<number> {
+    let n = 0;
+    for (const r of [...this.byId.values()]) {
+      if (!inReportScope(r, scope)) continue;
+      this.byId.set(r.id, copyReport({ ...r, ...outcome }));
+      n += 1;
+    }
+    return Promise.resolve(n);
+  }
+  countOpen(upTo?: number): Promise<number> {
+    const open = [...this.byId.values()].filter((r) => r.state === "open").length;
+    return Promise.resolve(upTo === undefined ? open : Math.min(open, upTo));
+  }
+  countOpenOn(target: StoredReportTarget, reporter: DidKey): Promise<OpenReportCounts> {
+    const key = reportTargetKey(target);
+    const onTarget = [...this.byId.values()].filter(
+      (r) => r.state === "open" && reportTargetKey(r.target) === key,
+    );
+    return Promise.resolve({
+      onTarget: onTarget.length,
+      byReporter: onTarget.filter((r) => r.reporter === reporter).length,
+    });
+  }
+  sweepResolved(before: string): Promise<number> {
+    let n = 0;
+    for (const r of [...this.byId.values()]) {
+      if (r.resolution !== undefined && cmp(r.resolution.at, before) < 0) {
+        this.byId.delete(r.id);
+        n += 1;
+      }
+    }
+    return Promise.resolve(n);
   }
 }
 

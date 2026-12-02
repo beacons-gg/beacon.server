@@ -116,7 +116,7 @@ describe("POST guard coverage", () => {
   });
 
   it("puts the signed player reads in their own bucket", () => {
-    for (const path of ["mailbox/fetch", "places/proposals/fetch"]) {
+    for (const path of ["mailbox/fetch", "places/proposals/fetch", "reports/mine"]) {
       const route = CONTROLLERS.flatMap((c) => mountedRoutes(c)).find(
         (r) => r.method === RequestMethod.POST && r.path === path,
       );
