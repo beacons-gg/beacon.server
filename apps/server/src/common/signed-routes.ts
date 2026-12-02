@@ -97,8 +97,9 @@ export const ATLAS_OP_HEADER = "x-beacon-op";
  *
  * The controllers take their op names and params schemas from here, and the OpenAPI document
  * builds each signed route's request body from here, so the two cannot disagree. A test holds the
- * keys to the POST routes the app mounts. `POST /profiles` is the one POST missing from this table:
- * a profile doc is signed by the account root and is not an op envelope.
+ * keys to the POST routes the app mounts. `POST /profiles` and `POST /profiles/remove` are the two
+ * POSTs missing from this table: a profile doc and a profile removal are signed by the account root
+ * and are not op envelopes.
  */
 export const SIGNED_ROUTES = {
   rooms: op("place", placeParamsSchema),

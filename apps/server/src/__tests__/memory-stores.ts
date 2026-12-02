@@ -19,7 +19,6 @@ import type {
   DidKey,
   GeocodeResult,
   MailboxMessage,
-  ProfileDoc,
 } from "@beaconsgg/protocol-types";
 import type { AccessStore } from "../stores/access-store";
 import type { BackupRunPatch, BackupRunStore } from "../stores/backup-run-store";
@@ -35,7 +34,7 @@ import {
 } from "../stores/media-store";
 import type { NewsStore, StoredNewsPost } from "../stores/news-store";
 import type { NonceKey, NonceStore } from "../stores/nonce-store";
-import type { ProfileStore } from "../stores/profile-store";
+import type { ProfileRecord, ProfileStore } from "../stores/profile-store";
 import {
   type OpenReportCounts,
   type ReportFiling,
@@ -248,17 +247,17 @@ export class MemorySettingsStore implements SettingsStore {
 
 /** In-memory {@link ProfileStore}. */
 export function memoryProfiles(): ProfileStore {
-  const byId = new Map<string, ProfileDoc>();
+  const byId = new Map<string, ProfileRecord>();
   return {
-    put(profile) {
-      byId.set(profile.id, structuredClone(profile));
+    put(record) {
+      byId.set(record.id, structuredClone(record));
       return Promise.resolve();
     },
     all() {
       return Promise.resolve(structuredClone([...byId.values()]));
     },
     count() {
-      return Promise.resolve(byId.size);
+      return Promise.resolve([...byId.values()].filter((r) => r.profile !== undefined).length);
     },
   };
 }

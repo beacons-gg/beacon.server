@@ -22,12 +22,12 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@beaconsgg/protocol-types": "^1.7.0",
+    "@beaconsgg/protocol-types": "^1.8.0",
     "sharp": "catalog:"
   },
   "devDependencies": {
-    "@beaconsgg/tsconfig": "^1.7.0",
-    "@beaconsgg/vitest-config": "^1.7.0",
+    "@beaconsgg/tsconfig": "^1.8.0",
+    "@beaconsgg/vitest-config": "^1.8.0",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",

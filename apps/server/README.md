@@ -80,9 +80,12 @@ drains the server on shutdown and closes the stores.
   from `server-runtime`. An interval runs `sweepExpired` to age reports out.
 - `POST /profiles` publishes a self-signed `ProfileDoc`, and the highest `version` wins. A profile
   over `MAX_PROFILE_BYTES` (64 KiB of canonical JSON) answers `413 tooLarge`. `GET /profiles/:id`
-  returns an account's public name and avatar, or `404 unknownProfile`. The durable **revocation
-  registry** backs both routes. The registry is a write-through cache over the `ProfileStore`, so
-  `isRevoked` is a synchronous check on every op.
+  returns an account's public name and avatar, or `404 unknownProfile`. `POST /profiles/remove`
+  takes the player's root-signed removal (beacon.core `doc/spec/identity.md` §6.3). The server
+  drops the profile and keeps the account, the version and the devices the profile revoked. Those
+  devices stay refused after the player publishes again. The durable **revocation registry** backs
+  the three routes. The registry is a write-through cache over the `ProfileStore`, so `isRevoked`
+  is a synchronous check on every op.
 - `GET /server/about` serves the operator's long description (`BEACON_ABOUT`) as Markdown, kept out
   of the descriptor.
 - `GET /server/news` serves the operator's news posts signed by the server key, and
@@ -280,6 +283,7 @@ client.
 | `POST` | `/scouts`                                 | relay a signed `report` or `cancel`                                               |
 | `POST` | `/profiles`                               | publish a self-signed `ProfileDoc`                                                |
 | `GET`  | `/profiles/:id`                           | read an account's public name and avatar                                          |
+| `POST` | `/profiles/remove`                        | drop the player's profile on a root-signed removal                                |
 | `GET`  | `/discovery?cells=…&types=…`              | the anonymous spatial query                                                       |
 | `GET`  | `/server/descriptor`                      | the signed `ServerDescriptor` with coverage and `capabilities`                    |
 | `GET`  | `/server/about`                           | the operator's long description as Markdown, or `404 noAbout` when unset          |

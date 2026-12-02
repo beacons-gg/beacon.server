@@ -22,6 +22,7 @@ import {
   newsPostSchema,
   mediaSchema,
   MAX_PROFILE_BYTES,
+  MAX_PROFILE_REMOVAL_BYTES,
   myReportSchema,
   mediaUploadSchema,
   movementSchema,
@@ -44,6 +45,7 @@ import {
   placesQueryResultSchema,
   policySchema,
   profileDocReadSchema,
+  profileRemovalSchema,
   roomSchema,
   serverDescriptorSchema,
   UNDERSTANDS_HEADER,
@@ -139,6 +141,8 @@ const REQUEST_SCHEMAS: Record<string, z.ZodType> = {
   // The read twin, and as input, so open: the server keeps the fields a newer app signed and this
   // build does not know, and serves them back on `GET /profiles/{id}`.
   ProfileDoc: profileDocReadSchema,
+  // Strict: nobody stores or serves a removal, so a server refuses a field it does not know.
+  ProfileRemoval: profileRemovalSchema,
 };
 
 /**
@@ -266,7 +270,9 @@ const CORE_CODES = {
   empty: "The room has nothing to take.",
   locked: "The time window is not open. This server answers `phase` for that case instead.",
   rateLimited: "The caller went over a rate limit.",
-  stale: "The envelope's `baseVersion` is no longer the room's version, or a profile is older.",
+  stale:
+    "The envelope's `baseVersion` is no longer the room's version, or a profile or a profile " +
+    "removal is not newer than the version held, which the refusal carries as `version`.",
   deviceRevoked: "The account revoked the signing device.",
   clockSkew: "The envelope's `issuedAt` is more than five minutes from the server's clock.",
   gameNotAccepted: "This room does not open the op to the envelope's game.",
@@ -922,8 +928,42 @@ function buildOpenApiDocument(
                 "400":
                   "The body is not JSON, not a profile doc, or its signature fails (`invalid`).",
                 "403": "The server blocked the account (`denied`).",
-                "409": "The profile is older than the stored version (`stale`).",
+                "409":
+                  "The profile is not newer than the version held, a removal's included " +
+                  "(`stale`). The refusal carries the held `version`.",
                 "413": `The profile is over ${MAX_PROFILE_BYTES} bytes of canonical JSON (\`tooLarge\`).`,
+              },
+              LIMITED_WRITE,
+              LOCKED,
+            ),
+          }),
+        },
+      },
+      "/profiles/remove": {
+        post: {
+          tags: ["profiles"],
+          summary: "Remove the player's profile on a signed removal (high-water by version)",
+          description:
+            "The server drops the profile and keeps the account, the removal's version and the " +
+            "devices the profile revoked. `GET /profiles/{id}` then answers `404`, a profile at a " +
+            "higher version brings it back, and the kept devices stay refused. The same removal " +
+            "sent again is accepted.",
+          requestBody: jsonBody(ref("ProfileRemoval")),
+          responses: byStatus({
+            "201": res(
+              "The profile is removed.",
+              okWith({ id: { type: "string" }, version: { type: "integer" } }),
+            ),
+            ...refusals(
+              JSON_BODY_REFUSALS,
+              {
+                "400":
+                  "The body is not a removal, its signature fails, or it names another host " +
+                  "(`invalid`).",
+                "409":
+                  "The removal is not newer than the version held (`stale`). The refusal carries " +
+                  "the held `version`.",
+                "413": `The removal is over ${MAX_PROFILE_REMOVAL_BYTES} bytes of canonical JSON (\`tooLarge\`).`,
               },
               LIMITED_WRITE,
               LOCKED,

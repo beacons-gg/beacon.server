@@ -1,12 +1,18 @@
 import {
   authorizeDevice,
   buildProfile,
+  buildProfileRemoval,
   createAccount,
   createDevice,
   signUtf8,
   verifyProfile,
 } from "@beaconsgg/identity";
-import { canonicalJson, MAX_PROFILE_BYTES, profileBytes } from "@beaconsgg/protocol-types";
+import {
+  canonicalJson,
+  MAX_PROFILE_BYTES,
+  MAX_PROFILE_REMOVAL_BYTES,
+  profileBytes,
+} from "@beaconsgg/protocol-types";
 import { HttpStatus } from "@nestjs/common";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ProfilesController } from "../profiles/profiles.controller";
@@ -16,6 +22,11 @@ import { rejectedWith, testBlocklist } from "./test-helpers";
 import type { ProfileStore } from "../stores/profile-store";
 
 const ISSUED = "2026-06-29T00:00:00Z";
+const HOST = "beacon.example";
+
+/** The controller over `svc` (a fresh in-memory registry by default), serving `HOST`. */
+const controllerFor = (svc = new ProfilesService(testBlocklist())) =>
+  new ProfilesController(svc, { host: HOST });
 
 /** A resolvable gate + a full-microtask flush, for the concurrency test below. */
 function makeGate(): { promise: Promise<void>; resolve: () => void } {
@@ -50,7 +61,7 @@ describe("ProfilesService (revocation registry)", () => {
     expect(svc.isRevoked(account.did, laptop.did)).toBe(false);
 
     // A replay of the pre-revocation v1 is stale — revocation can't be rolled back.
-    expect(await svc.publish(v1)).toEqual({ ok: false, error: "stale" });
+    expect(await svc.publish(v1)).toEqual({ ok: false, error: "stale", version: 2 });
     expect(svc.isRevoked(account.did, phone.did)).toBe(true);
 
     // No profile on file for an account -> best-effort "not revoked".
@@ -148,7 +159,7 @@ describe("ProfilesService (revocation registry)", () => {
     await svc2.onModuleInit();
     expect(svc2.isRevoked(account.did, phone.did)).toBe(true); // revocation survived
     // …and the high-water survived too: a replay of the pre-revocation v1 is still stale.
-    expect(await svc2.publish(v1)).toEqual({ ok: false, error: "stale" });
+    expect(await svc2.publish(v1)).toEqual({ ok: false, error: "stale", version: 2 });
   });
 });
 
@@ -177,7 +188,7 @@ describe("POST /profiles: a profile a newer app published", () => {
 
   it("accepts it, keeps the field, serves it back verifiable, and enforces its revocation", async () => {
     const svc = new ProfilesService(testBlocklist());
-    const controller = new ProfilesController(svc);
+    const controller = controllerFor(svc);
     const { account, phone, laptop, raw } = newerProfile();
 
     expect(await controller.publish(raw)).toEqual({ ok: true, id: account.did, version: 2 });
@@ -203,7 +214,7 @@ describe("POST /profiles: a profile a newer app published", () => {
   });
 
   it("still refuses a body that is not a profile, or one whose signature does not cover the field", async () => {
-    const controller = new ProfilesController(new ProfilesService(testBlocklist()));
+    const controller = controllerFor();
     for (const body of [null, "junk", { id: "did:key:z6Mk" }]) {
       const err = await rejectedWith(() => controller.publish(body));
       expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
@@ -234,7 +245,7 @@ describe("POST /profiles: the size cap", () => {
 
   it("accepts a doc of exactly the cap, and answers one byte more 413 tooLarge without storing it", async () => {
     const svc = new ProfilesService(testBlocklist());
-    const controller = new ProfilesController(svc);
+    const controller = controllerFor(svc);
     const atCap = signedOfSize(MAX_PROFILE_BYTES);
     expect(profileBytes(atCap.doc)).toBe(MAX_PROFILE_BYTES);
     expect(await controller.publish(atCap.doc)).toMatchObject({ ok: true });
@@ -251,7 +262,7 @@ describe("POST /profiles: the size cap", () => {
   });
 
   it("counts UTF-8 bytes, so a doc under the cap in characters but over it in bytes is refused", async () => {
-    const controller = new ProfilesController(new ProfilesService(testBlocklist()));
+    const controller = controllerFor();
     const { doc } = signedOfSize(MAX_PROFILE_BYTES + 2, "é"); // two bytes, one character
     expect(JSON.stringify(doc).length).toBeLessThan(MAX_PROFILE_BYTES);
     expect(profileBytes(doc)).toBeGreaterThan(MAX_PROFILE_BYTES);
@@ -260,7 +271,7 @@ describe("POST /profiles: the size cap", () => {
   });
 
   it("answers a number the canonicalizer refuses 400 invalid, as before the cap, not a 500", async () => {
-    const controller = new ProfilesController(new ProfilesService(testBlocklist()));
+    const controller = controllerFor();
     const { doc } = signedOfSize(2_000);
     const json = JSON.stringify(doc);
     // Only JSON.parse can write it: `1e400` parses to Infinity, which canonical JSON has no form for.
@@ -277,12 +288,141 @@ describe("POST /profiles: the size cap", () => {
   });
 
   it("answers a small body nested too deep to measure 413 too, not a 500", async () => {
-    const controller = new ProfilesController(new ProfilesService(testBlocklist()));
+    const controller = controllerFor();
     const { doc } = signedOfSize(2_000);
     const deep: unknown = JSON.parse("[".repeat(20_000) + "]".repeat(20_000));
     const err = await rejectedWith(() =>
       controller.publish({ ...(doc as Record<string, unknown>), deep }),
     );
     expect(err.getStatus()).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+  });
+});
+
+describe("POST /profiles/remove (doc/spec/identity.md §6.3)", () => {
+  /** `account`'s removal at `version`, made out to this server unless `host` says otherwise. */
+  const removalOf = (account: ReturnType<typeof createAccount>, version: number, host = HOST) =>
+    buildProfileRemoval(account, { version, host });
+
+  /** An account whose v2 revoked its phone, published to a fresh registry over `store`. */
+  async function published(store = memoryProfiles()) {
+    const account = createAccount();
+    const phone = createDevice();
+    const laptop = createDevice();
+    const devices = [
+      { did: laptop.did, auth: authorizeDevice(account, laptop.did, { issued: ISSUED }) },
+    ];
+    const v1 = buildProfile(account, { version: 1, devices, displayName: "Alice" });
+    const v2 = buildProfile(account, { version: 2, devices, revoked: [phone.did] });
+    const svc = new ProfilesService(testBlocklist(), store);
+    await svc.publish(v1);
+    await svc.publish(v2);
+    const controller = controllerFor(svc);
+    return { account, phone, laptop, v1, v2, svc, controller, store };
+  }
+
+  it("drops the profile, keeps its revocations, and answers 404 like a profile never published", async () => {
+    const { account, phone, laptop, controller, svc } = await published();
+    const removal = removalOf(account, 3);
+    expect(await controller.remove(removal)).toEqual({ ok: true, id: account.did, version: 3 });
+
+    expect(svc.get(account.did)).toBeUndefined();
+    expect([...svc.accounts()]).toEqual([]);
+    expect(svc.isRevoked(account.did, phone.did)).toBe(true);
+    expect(svc.isRevoked(account.did, laptop.did)).toBe(false);
+    const err = await rejectedWith(() => controller.resolve(account.did));
+    expect(err.getStatus()).toBe(HttpStatus.NOT_FOUND);
+    expect(err.getResponse()).toEqual({ ok: false, error: "unknownProfile" });
+  });
+
+  it("refuses a replayed old profile with the held version, and takes a newer one back", async () => {
+    const { account, phone, v1, v2, controller, svc } = await published();
+    await controller.remove(removalOf(account, 3));
+    for (const old of [v1, v2]) {
+      const err = await rejectedWith(() => controller.publish(old));
+      expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
+      expect(err.getResponse()).toEqual({ ok: false, error: "stale", version: 3 });
+    }
+
+    // The player publishes again without the old `revoked` list, which a client can't read back.
+    const back = buildProfile(account, { version: 4, devices: [], displayName: "Back" });
+    expect(await controller.publish(back)).toEqual({ ok: true, id: account.did, version: 4 });
+    expect(svc.get(account.did)).toEqual(back);
+    expect([...svc.accounts()]).toEqual([account.did]);
+    expect(svc.isRevoked(account.did, phone.did)).toBe(true); // the kept revocation outlasts it
+    // And the removal can't be replayed past the newer profile.
+    const replay = await rejectedWith(() => controller.remove(removalOf(account, 3)));
+    expect(replay.getResponse()).toEqual({ ok: false, error: "stale", version: 4 });
+  });
+
+  it("takes the same removal again, and refuses a lower one with the held version", async () => {
+    const { account, controller } = await published();
+    const removal = removalOf(account, 3);
+    expect(await controller.remove(removal)).toMatchObject({ ok: true, version: 3 });
+    expect(await controller.remove(removal)).toMatchObject({ ok: true, version: 3 });
+    const early = await rejectedWith(() => controller.remove(removalOf(account, 2)));
+    expect(early.getStatus()).toBe(HttpStatus.CONFLICT);
+    expect(early.getResponse()).toEqual({ ok: false, error: "stale", version: 3 });
+  });
+
+  it("keeps a record for an account it held nothing for, so an older copy can't arrive later", async () => {
+    const { account, v2 } = await published();
+    const elsewhere = new ProfilesService(testBlocklist());
+    const controller = controllerFor(elsewhere);
+    const removal = removalOf(account, 3);
+    expect(await controller.remove(removal)).toEqual({ ok: true, id: account.did, version: 3 });
+    expect(await elsewhere.publish(v2)).toEqual({ ok: false, error: "stale", version: 3 });
+  });
+
+  it("refuses another host, a bad signature, an unknown field and a body that is no removal", async () => {
+    const { account, controller, svc } = await published();
+    const forOther = removalOf(account, 3, "other.example");
+    const tampered = { ...removalOf(account, 3), version: 9 };
+    const { proof: _p, ...body } = removalOf(account, 3);
+    const extra = resigned(account, { ...body, reason: "left" });
+    for (const bad of [forOther, tampered, extra, null, "junk", { id: 7 }]) {
+      const err = await rejectedWith(() => controller.remove(bad));
+      expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+      expect(err.getResponse()).toEqual({ ok: false, error: "invalid" });
+    }
+    expect(svc.get(account.did)).toBeDefined(); // nothing was taken
+    // The host compares without case, as DNS does.
+    const upper = removalOf(account, 3, HOST.toUpperCase());
+    expect(await controller.remove(upper)).toMatchObject({ ok: true });
+  });
+
+  it("answers 413 tooLarge for a removal over the cap, before any signature check", async () => {
+    const { account, controller, svc } = await published();
+    const padded = {
+      ...removalOf(account, 3),
+      pad: "x".repeat(MAX_PROFILE_REMOVAL_BYTES),
+    };
+    const err = await rejectedWith(() => controller.remove(padded));
+    expect(err.getStatus()).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(err.getResponse()).toMatchObject({ ok: false, error: "tooLarge" });
+    expect(svc.get(account.did)).toBeDefined();
+  });
+
+  it("lets a blocked account remove its profile", async () => {
+    const account = createAccount();
+    const store = memoryProfiles();
+    await new ProfilesService(testBlocklist(), store).publish(
+      buildProfile(account, { version: 1, devices: [] }),
+    );
+    const svc = new ProfilesService(testBlocklist([account.did]), store);
+    await svc.onModuleInit();
+    const controller = controllerFor(svc);
+    const removal = removalOf(account, 2);
+    expect(await controller.remove(removal)).toMatchObject({ ok: true, version: 2 });
+    expect(svc.get(account.did)).toBeUndefined();
+  });
+
+  it("keeps the removal and its revocations across a restart", async () => {
+    const { account, phone, store, controller } = await published();
+    await controller.remove(removalOf(account, 3));
+    const restarted = new ProfilesService(testBlocklist(), store);
+    await restarted.onModuleInit();
+    expect(restarted.get(account.did)).toBeUndefined();
+    expect(restarted.isRevoked(account.did, phone.did)).toBe(true);
+    expect(await store.count()).toBe(0);
   });
 });
