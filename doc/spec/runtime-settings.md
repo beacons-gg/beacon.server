@@ -30,7 +30,7 @@ the split, and the compiler refuses a new field that nobody has classified.
 
 | Kind        | Count | Where the value lives                                            |
 | ----------- | ----- | ---------------------------------------------------------------- |
-| Runtime     | 42    | the `settings` table, with the environment as the default        |
+| Runtime     | 43    | the `settings` table, with the environment as the default        |
 | Deploy-time | 36    | the environment only                                             |
 | Derived     | 1     | nowhere: `capabilities` is computed from the toggles and `games` |
 
@@ -62,6 +62,7 @@ Every operator policy setting is runtime:
 - **Capability toggles:** `mailboxEnabled`, `mediaEnabled`, `geocodeEnabled`, `placesEnabled`,
   `placesContributionsEnabled` and `placesContribExportEnabled`.
 - **Mailbox:** `mailboxTtlSeconds`, `mailboxMaxBody`, `mailboxSendMax` and `mailboxSendWindowMs`.
+- **Reports:** `reportRetentionSeconds`.
 - **Media:** `mediaMaxBytes`, `mediaTypes`, `mediaQuotaBytes`, `mediaRateMax`, `mediaRateWindowMs`
   and `mediaCdnUrl`.
 - **Geocode:** `geoUserAgent`, `geocodeProvider`, `geocodeEndpoint`, `geocodePrecision`,

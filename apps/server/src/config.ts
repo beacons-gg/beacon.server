@@ -10,6 +10,7 @@ import {
   MAX_GAME_SLUG_LEN,
   MAX_MAILBOX_BODY,
   NEWS_MARKER,
+  REPORTS_MARKER,
   serverAccessLevelSchema,
   type ServerAccessLevel,
 } from "@beaconsgg/protocol-types";
@@ -115,6 +116,12 @@ export interface ServerConfig {
   mailboxSendMax: number;
   /** Per-DID send window, ms (`BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS`, default 60000). */
   mailboxSendWindowMs: number;
+
+  /**
+   * How long a resolved player report is kept, seconds (`BEACON_REPORT_RETENTION`, default 180
+   * days). An open report is kept until an admin resolves it.
+   */
+  reportRetentionSeconds: number;
 
   /** Media capability enabled (`BEACON_MEDIA`); when off, the media routes 404. */
   mediaEnabled: boolean;
@@ -620,6 +627,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     mailboxMaxBody,
     mailboxSendMax: intFromEnv(env, "BEACON_MAILBOX_RATE_LIMIT_MAX", 60),
     mailboxSendWindowMs: intFromEnv(env, "BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS", 60_000),
+    reportRetentionSeconds: intFromEnv(env, "BEACON_REPORT_RETENTION", 180 * 24 * 60 * 60),
     mediaEnabled,
     mediaBackend: mediaBackendFrom(env["BEACON_MEDIA_BACKEND"]),
     mediaDir: env["BEACON_MEDIA_DIR"]?.trim() || "beacon-media",
@@ -766,5 +774,8 @@ export function deriveCapabilities(c: CapabilityInputs): string[] {
     // This build serves a news feed at `GET /server/news`, always: a server with no posts serves
     // an empty one.
     NEWS_MARKER,
+    // This build takes player reports at `POST /reports`, always: reporting is how a player reaches
+    // the operator, so no toggle turns it off.
+    REPORTS_MARKER,
   ];
 }

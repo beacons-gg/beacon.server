@@ -128,9 +128,9 @@ export function getContents(room: Room): OpaqueItem[] {
  * An item is authoritative in exactly one place (`doc/spec/room-operation.md` §7), so `add` and
  * `contribute` must not append an item the room holds and count it twice in every `sum`. For them a
  * granted pool entry has left (its `owner` is the player who drew it), so they pass
- * `granted: false`. A `react` target is real either way.
+ * `granted: false`. A `react` target is real either way, and so is a reported item.
  */
-function findItem(
+export function findItem(
   room: Room,
   unique: string,
   { granted }: { granted: boolean },

@@ -113,6 +113,7 @@ describe("createStores", () => {
           "nonces",
           "places",
           "profiles",
+          "reports",
           "settings",
           "store",
         ].sort(),

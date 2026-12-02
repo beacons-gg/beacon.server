@@ -24,16 +24,19 @@ export class AdminService {
     private readonly writeLocked: () => boolean,
     /** Requests to join waiting for an answer: a thunk, since the list changes under this object. */
     private readonly accessPending: () => number,
+    /** Player reports no admin has resolved yet. */
+    private readonly reportsOpen: () => Promise<number>,
     /** `ServerConfig.mediaLimitBytes`. */
     private readonly mediaLimitBytes?: number,
   ) {}
 
   async status(): Promise<AdminStatus> {
-    const [rooms, profiles, mediaStats, placeStats] = await Promise.all([
+    const [rooms, profiles, mediaStats, placeStats, reportsOpen] = await Promise.all([
       this.store.countRooms(),
       this.profiles.count(),
       this.media.stats(),
       this.places.stats(),
+      this.reportsOpen(),
     ]);
     const facts = this.facts();
     return {
@@ -56,6 +59,7 @@ export class AdminService {
         mediaBytes: mediaStats.bytes,
         mediaUnreviewed: mediaStats.unreviewed,
         accessPending: this.accessPending(),
+        reportsOpen,
         ...(this.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: this.mediaLimitBytes }),
       },
     };

@@ -20,6 +20,7 @@ Checked against Beacon 0.3.
   - the runtime settings;
   - backup and restore;
   - the news feed;
+  - the player reports;
   - the places curation routes ([places](places.md) §6.3).
 
 ## 1. Authorization: signed requests only
@@ -107,6 +108,7 @@ and `GET /places`. The admin routes add what those don't show.
     mediaLimitBytes,           // the store's limit, when one is set
     mediaUnreviewed,           // media objects no admin has reviewed
     accessPending,             // requests to join no admin has answered (§6)
+    reportsOpen,               // player reports no admin has resolved (§8)
   },
 }
 ```
@@ -244,6 +246,7 @@ code. These never need membership:
 
 - a profile publish, since the operator needs the requester's profile to decide;
 - the signed reads and a mailbox ack;
+- a player report (§8);
 - the admin surface.
 
 The server lists `access:members` in its descriptor's `capabilities`, so a client knows the level is
@@ -350,6 +353,97 @@ update of an expired post sends no event.
 
 The posts are a durable table (`news_posts`) behind an in-memory cache, so a feed read never queries
 the database. A backup carries the table.
+
+## 8. Reports
+
+A signed player reports a player, room, item, media file or scout to the operator. The targets and
+the reasons come from beacon.core's `reports.ts` with their bounds. The server lists `reports` in
+its descriptor's `capabilities` at every level. No setting turns reports off.
+
+### The player's routes
+
+| Route           | Op             | Does                                                           |
+| --------------- | -------------- | -------------------------------------------------------------- |
+| `/reports`      | `reports.file` | files a report `{target, reason, note?}` and answers `{ id }`  |
+| `/reports/mine` | `reports.mine` | lists the signer's reports `{cursor?, limit?}` (a signed read) |
+
+Any account the server hasn't blocked may report, at every access level. A non-member of a `private`
+server can still report what happened to them. A report isn't gated on the game either. The server
+records the game the envelope names, and a report that names none is taken.
+
+- **Targets.** A room names this server's host, and a room on another host is refused `400 invalid`.
+  The server keys a room on its `unique` part, which never changes. Reads answer a room as
+  `unique@<this host>`. A target the server doesn't hold is refused `400 invalid`. A player is the
+  exception, since a player needs no profile here. An item is found in the room's contents or in one
+  of its grant pools. A scout is found while the relay holds its report.
+- **The snapshot.** The server keeps the target as it is when the report is first filed:
+  - a room's type, place, game, name, placer and policy;
+  - the item as the room stores it;
+  - the player's display name, or nothing without a profile;
+  - the media's type and size;
+  - the scout's last report.
+
+  A snapshot is at most 65,536 bytes of canonical JSON (`reportSnapshotFits`). The server never
+  refuses a report for its snapshot. The server leaves out the largest fields by their bytes of
+  canonical JSON until the rest fits. The list `_omitted` then names the fields left out, such as
+  `{ type, location, …, _omitted: ["policy"] }` for a room with a huge policy. No snapshot field
+  starts with `_`, so the list never hides one. A refiling never looks the target up again.
+
+- **One open report per target.** Filing again while the report is open keeps its `id` and its
+  first snapshot. The new filing replaces the reason, the note and the game and moves `filedAt`. The
+  target needn't exist anymore, so a player can still add to a report about a removed room. Filing
+  on a target whose report was resolved creates a new report.
+- **A budget of its own.** Each account has a report budget, `BEACON_REPORT_RATE_LIMIT_MAX` per
+  `BEACON_REPORT_RATE_LIMIT_WINDOW_MS` (10 per minute). Past it a report is refused
+  `429 rateLimited`. A flood of reports can't use up the player's game writes. The budget is billed
+  after every other refusal, so a refused filing spends nothing. A retried envelope answers the
+  first report and isn't billed again.
+- **Bounded queues.** A target takes at most 100 open reports. The server holds at most 10000 open
+  reports. Past either a new report is refused `409 full` until an admin resolves some. A refiling
+  still lands. Reports skip the members gate so that anyone can reach the operator. The caps and
+  the budget are the price of that, since they bound what a crowd of new accounts can make the
+  server store.
+
+`reports.mine` lists the latest filed first with 50 to a page by default. A page carries
+`nextCursor` when another page follows. Each report carries its target, reason, note, state and
+times. The state is `open`, `actioned` or `dismissed`. A resolved report also carries `resolvedAt`.
+The admin's note and the action taken are never shown to the player. A cursor this server didn't
+issue answers `400 invalid`.
+
+### The admin routes
+
+| Route                    | Op                      | Does                                                                           |
+| ------------------------ | ----------------------- | ------------------------------------------------------------------------------ |
+| `/admin/reports/fetch`   | `admin.reports.fetch`   | lists the reports `{state?, target?, cursor?, limit?}`                         |
+| `/admin/reports/resolve` | `admin.reports.resolve` | resolves the open reports on `{target, outcome, action?, note?, filedBefore?}` |
+
+The fetch lists the latest filed first with each report's reporter, game and snapshot. The `state`
+is `open` or `resolved`, and `target` lists one target's reports for its case. A report carries its
+`resolution` once resolved: the action, the admin, the time and the admin's note.
+
+The resolve closes every open report on the target as `actioned` or `dismissed` and answers
+`{ resolved }`, which is 0 when none were open. Two cascades close more reports with the same
+outcome and action, and `resolved` counts them:
+
+- resolving a room also closes the open reports on the items in that room;
+- resolving a player with `playerBlocked` also closes the open reports on that player's scouts. A
+  scout report records the scout's owner when it is filed for this.
+
+`filedBefore` closes only the reports filed at or before that time, the cascaded ones too. The
+console passes the newest `filedAt` the admin saw. A report filed or refiled after the admin read
+the queue then stays open for the admin to read, and `resolved` leaves it out. Without `filedBefore`
+every open report on the target closes.
+
+An `actioned` outcome takes the action that fits the target (`REPORT_ACTION_FOR`). A dismissal takes
+none, and the server records `none`. The console first runs the admin op that acts (such as
+`admin.room.remove`) and then resolves. The resolve is idempotent by nonce and logs one audit line.
+The line names the target by the key it is matched on, with a room by its `unique`. Then it names
+the outcome, the action and the count. The admin's note is the line's `reason`.
+
+The reports are a durable table (`reports`), so a backup carries them. A resolved report is deleted
+`BEACON_REPORT_RETENTION` seconds after an admin resolved it, 180 days by default. An open report is
+never deleted. The retention is a runtime setting (`reportRetentionSeconds`), and the sweep runs
+hourly and waits while the server is locked read-only.
 
 ## 9. What the admin surface does not do
 

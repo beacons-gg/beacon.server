@@ -10,6 +10,7 @@ import {
   blockEntrySchema,
   accessEntrySchema,
   accessResultSchema,
+  adminReportSchema,
   discoveryResponseSchema,
   type ErrorCode,
   errorResultSchema,
@@ -21,6 +22,7 @@ import {
   newsPostSchema,
   mediaSchema,
   MAX_PROFILE_BYTES,
+  myReportSchema,
   mediaUploadSchema,
   movementSchema,
   opaqueItemSchema,
@@ -119,6 +121,8 @@ const RESPONSE_SCHEMAS: Record<string, z.ZodType> = {
   AccessResult: accessResultSchema,
   NewsPost: newsPostSchema,
   NewsFeed: newsFeedSchema,
+  MyReport: myReportSchema,
+  AdminReport: adminReportSchema,
   BackupRun: backupRunSchema,
   // These answers carry `ok: true` beside the payload's own fields.
   AdminMediaList: okBeside(adminMediaListSchema),
@@ -255,7 +259,9 @@ const CORE_CODES = {
     "for this player, or the signer is not on `BEACON_ADMINS`.",
   gameNotAdmitted: "This server does not admit the envelope's game, or the envelope names no game.",
   phase: "The room's current phase does not allow the op.",
-  full: "The room has reached its capacity.",
+  full:
+    "The room has reached its capacity, or the server already holds as many open reports as it " +
+    "takes.",
   gone: "The item was already taken or claimed.",
   empty: "The room has nothing to take.",
   locked: "The time window is not open. This server answers `phase` for that case instead.",
@@ -703,6 +709,7 @@ function buildOpenApiDocument(
       { name: "scouts", description: "Single-writer advertised scout movement (signed relay)" },
       { name: "profiles", description: "Self-signed profile docs and device revocation" },
       { name: "access", description: "Asking to join a server that takes members only" },
+      { name: "reports", description: "Players report a player, room, item, media or scout" },
       { name: "mailbox", description: "Per-recipient notification drop (opt-in)" },
       { name: "media", description: "Content-addressed media store (opt-in)" },
       { name: "geocode", description: "Geohash to neighborhood, city, state and country (opt-in)" },
@@ -1421,6 +1428,49 @@ function buildOpenApiDocument(
         refusals: REPLAYED,
         readLimited: true,
       }),
+      ...signed("reports", {
+        tags: ["reports"],
+        idempotent: true,
+        summary: "Report a player, room, item, media file or scout to the operator",
+        description:
+          "Any account the server hasn't blocked may report, at every access level, so a player " +
+          "who isn't a member can still report. A room names this server's host, and the server " +
+          "keys it on the `unique` part. The server keeps a snapshot of the target as it is now. " +
+          "A player has one open report per target: filing again keeps the id and the snapshot, " +
+          "replaces the reason, note and game, and moves `filedAt`, even when the target is gone. " +
+          "A filing after the report was resolved is a new report. A refused filing spends none " +
+          "of the report budget. Idempotent by envelope nonce.",
+        ok: {
+          description: "the report's id",
+          schema: okWith({ id: { type: "string" } }),
+        },
+        refusals: {
+          "400":
+            "The room is on another host, or the server holds no such room, item, media file or " +
+            "scout (`invalid`). A player needs no profile here.",
+          "409":
+            "The target already has 100 open reports, or the server holds 10,000 open reports " +
+            "(`full`).",
+          "429": "The account went over its report budget (`rateLimited`).",
+        },
+        limited: true,
+      }),
+      ...signed("reports/mine", {
+        tags: ["reports"],
+        summary: "Your own reports, the latest filed first (signed read)",
+        description:
+          "Each report's target, reason, note, state and times. The operator's note and the " +
+          "action taken are never shown. A room is named `unique@<this host>`. A resolved report " +
+          "leaves the list after the server's retention period.",
+        ok: {
+          description: "one page of reports",
+          schema: okWith({ reports: listOf("MyReport"), nextCursor: { type: "string" } }, [
+            "nextCursor",
+          ]),
+        },
+        refusals: { "400": "The cursor isn't one this server issued (`invalid`).", ...REPLAYED },
+        readLimited: true,
+      }),
       ...signed("admin/status", {
         tags: ["admin"],
         summary: "Operator dashboard overview (signed read)",
@@ -1653,6 +1703,47 @@ function buildOpenApiDocument(
         idempotent: true,
         summary: "Remove a news post",
         ok: { description: "whether a post was removed", schema: REMOVED },
+        limited: true,
+      }),
+      ...signed("admin/reports/fetch", {
+        tags: ["admin"],
+        summary: "Player reports with their snapshots (signed read)",
+        description:
+          "The latest filed first, filtered by `state` (`open` or `resolved`) and by `target`. " +
+          "Group a page by `target` to read the reports about one target as one case.",
+        ok: {
+          description: "one page of reports",
+          schema: okWith({ reports: listOf("AdminReport"), nextCursor: { type: "string" } }, [
+            "nextCursor",
+          ]),
+        },
+        refusals: {
+          "400":
+            "The cursor isn't one this server issued, or the room is on another host (`invalid`).",
+          ...REPLAYED,
+        },
+      }),
+      ...signed("admin/reports/resolve", {
+        tags: ["admin"],
+        idempotent: true,
+        summary: "Resolve every open report on a target",
+        description:
+          "Closes the target's open reports as `actioned` or `dismissed`, with the action taken " +
+          "and a private note. Resolving a room also closes the open reports on its items, and " +
+          "resolving a player with `playerBlocked` also closes the open reports on the player's " +
+          "scouts. `filedBefore` closes only the reports filed at or before it, so a report " +
+          "filed or refiled after the admin read the queue stays open. Run the admin op that " +
+          "acts first, such as `admin.room.remove`. " +
+          "Answers how many reports were resolved, 0 when none were open.",
+        ok: {
+          description: "how many reports were resolved",
+          schema: okWith({ resolved: { type: "integer" } }),
+        },
+        refusals: {
+          "400":
+            "The action doesn't fit the outcome and the target, or the room is on another host " +
+            "(`invalid`).",
+        },
         limited: true,
       }),
       ...signed("admin/settings/get", {

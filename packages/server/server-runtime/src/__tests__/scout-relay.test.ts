@@ -75,6 +75,13 @@ describe("ScoutRelay", () => {
     expect(audiences).toEqual([["game-a"], ["game-a"], []]);
   });
 
+  it("hands back a scout's current report by unique until it expires", () => {
+    relay.report(OWNER, params("a", { name: "Kite" }), at(), "game-a");
+    expect(relay.get("a", NOW)).toMatchObject({ unique: "a", owner: OWNER, name: "Kite" });
+    expect(relay.get("a", NOW + 300_000)).toBeUndefined();
+    expect(relay.get("nobody", NOW)).toBeUndefined();
+  });
+
   it("reports a scout and serves it by interpolated cell", () => {
     expect(relay.report(OWNER, params("s1"), at())).toEqual({ ok: true });
     expect(relay.scoutsInView([CELL], NOW).map((s) => s.id)).toEqual(["s1"]);

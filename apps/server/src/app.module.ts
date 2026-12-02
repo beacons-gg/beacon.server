@@ -52,6 +52,9 @@ import { MediaService, mediaConfigFrom } from "./media/media.service";
 import { NewsAdminController } from "./news/news-admin.controller";
 import { NewsController } from "./news/news.controller";
 import { NewsService } from "./news/news.service";
+import { ReportsAdminController } from "./reports/reports-admin.controller";
+import { ReportsController } from "./reports/reports.controller";
+import { ReportsService, reportsConfigFrom } from "./reports/reports.service";
 import { ProfilesController } from "./profiles/profiles.controller";
 import { ProfilesService } from "./profiles/profiles.service";
 import { RoomsController } from "./rooms/rooms.controller";
@@ -83,6 +86,7 @@ import type { NewsStore } from "./stores/news-store";
 import type { NonceStore } from "./stores/nonce-store";
 import type { PlaceStore } from "./stores/place-store";
 import type { ProfileStore } from "./stores/profile-store";
+import type { ReportStore } from "./stores/report-store";
 import type { SettingsStore } from "./stores/settings-store";
 import {
   ACCESS_STORE,
@@ -96,6 +100,7 @@ import {
   NONCE_STORE,
   PLACE_STORE,
   PROFILE_STORE,
+  REPORT_STORE,
   SETTINGS_STORE,
   STORE,
   StoreModule,
@@ -139,6 +144,8 @@ const RESTART_EXIT_CODE = 75;
     AboutController,
     NewsController,
     NewsAdminController,
+    ReportsController,
+    ReportsAdminController,
   ],
   providers: [
     // Every HTTP refusal goes out through this, so a code newer than its caller is sent as the one
@@ -168,7 +175,7 @@ const RESTART_EXIT_CODE = 75;
       useValue: process.env,
     },
     {
-      // Operator-editable runtime settings (0022_settings, `doc/spec/runtime-settings.md`): the 42
+      // Operator-editable runtime settings (0022_settings, `doc/spec/runtime-settings.md`): the 43
       // policy fields of ServerConfig live in the database so an operator changes them with a
       // signed admin op instead of a redeploy. The environment still supplies every default, and
       // the presence of an override row is what decides whether a later env change lands.
@@ -298,6 +305,38 @@ const RESTART_EXIT_CODE = 75;
       inject: [NEWS_STORE, MediaService, RoomsGateway],
     },
     {
+      // Player reports (0032_reports, `doc/spec/admin-api.md` §8) over their store. The targets are
+      // read where the server holds them: rooms through the engine, media from its store, scouts
+      // from the relay and display names from the profile registry.
+      provide: ReportsService,
+      useFactory: (
+        store: ReportStore,
+        rooms: RoomsService,
+        media: MediaStore,
+        scouts: ScoutsService,
+        profiles: ProfilesService,
+        cfg: ServerConfig,
+      ): ReportsService =>
+        new ReportsService(
+          store,
+          {
+            room: (id) => rooms.resolve(id),
+            media: (hash) => media.get(hash),
+            scout: (unique, nowMs) => scouts.get(unique, nowMs),
+            profile: (did) => profiles.get(did),
+          },
+          reportsConfigFrom(cfg),
+        ),
+      inject: [
+        REPORT_STORE,
+        RoomsService,
+        MEDIA_STORE,
+        ScoutsService,
+        ProfilesService,
+        SERVER_CONFIG,
+      ],
+    },
+    {
       // The server-wide operator allowlist (BEACON_ADMINS) behind the shared AdminGate — one list
       // gates every admin route (`doc/spec/admin-api.md` §2).
       provide: ADMINS,
@@ -328,6 +367,7 @@ const RESTART_EXIT_CODE = 75;
         identity: ServerIdentity,
         cfg: ServerConfig,
         members: MemberList,
+        reports: ReportsService,
       ): AdminService =>
         new AdminService(
           store,
@@ -337,6 +377,7 @@ const RESTART_EXIT_CODE = 75;
           () => identity.descriptorFacts(),
           () => cfg.writeLocked,
           () => members.pendingCount(),
+          () => reports.openCount(),
           cfg.mediaLimitBytes,
         ),
       inject: [
@@ -347,6 +388,7 @@ const RESTART_EXIT_CODE = 75;
         ServerIdentity,
         SERVER_CONFIG,
         MemberList,
+        ReportsService,
       ],
     },
     {

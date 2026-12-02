@@ -1,4 +1,9 @@
-import type { DidKey, ScoutReportParams, ScoutSummary } from "@beaconsgg/protocol-types";
+import type {
+  DidKey,
+  ScoutReport,
+  ScoutReportParams,
+  ScoutSummary,
+} from "@beaconsgg/protocol-types";
 import { ScoutRelay, type ReportStamp } from "@beaconsgg/server-runtime";
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { RoomsGateway } from "../rooms/rooms.gateway";
@@ -42,6 +47,11 @@ export class ScoutsService implements OnModuleInit, OnModuleDestroy {
 
   cancel(owner: DidKey, unique: string): { ok: boolean; error?: string } {
     return this.relay.cancel(owner, unique);
+  }
+
+  /** The scout's current report, or `undefined` when the relay holds none at `nowMs`. */
+  get(unique: string, nowMs: number): ScoutReport | undefined {
+    return this.relay.get(unique, nowMs);
   }
 
   scoutsInView(cells: string[], nowMs: number, games?: readonly string[]): ScoutSummary[] {

@@ -32,6 +32,7 @@ guide](../../doc/deploy.md) covers the container and the signing key, with backu
 | `profiles/`                | profile publish and lookup over the durable revocation registry                   |
 | `about/`                   | `GET /server/about`                                                               |
 | `news/`                    | the news feed: its public reads, its admin routes and the cache over its store    |
+| `reports/`                 | player reports: the player routes, the admin routes and the retention sweep       |
 | `discovery/`               | the anonymous spatial query and the signed descriptor                             |
 | `mailbox/`                 | the mailbox capability                                                            |
 | `media/`                   | the media capability and its blob backends                                        |
@@ -140,7 +141,10 @@ The server-wide **admin routes** ([spec](../../doc/spec/admin-api.md)) are gated
   manage the **durable blocklist** in the `0009_admin` table. `BEACON_BLOCKLIST` seeds the blocklist
   at boot.
 - The media review ops list the media store and mark media reviewed.
-- The **settings** ops return the whole configuration in one read: the 42 editable settings with
+- The **reports** ops read the reports players filed with a snapshot of each target. They also
+  resolve every open report on a target at once. `admin.status` counts the open ones as
+  `reportsOpen`.
+- The **settings** ops return the whole configuration in one read: the 43 editable settings with
   where each value comes from, and the 28 deploy-time settings read-only beside them. Each setting
   names the variable behind it. A set takes several keys at once, because some settings constrain
   each other ([runtime settings spec](../../doc/spec/runtime-settings.md)).
@@ -202,7 +206,7 @@ name its game, and `BEACON_GAMES` says which games this server takes.
 
 `settings/` holds the runtime settings ([spec](../../doc/spec/runtime-settings.md)):
 
-- `registry.ts` classifies **every** `ServerConfig` field. The server stores 42 runtime fields. 28 deploy-time fields come from the environment only. Two derived fields are stored nowhere. Each runtime key
+- `registry.ts` classifies **every** `ServerConfig` field. The server stores 43 runtime fields. 28 deploy-time fields come from the environment only. Two derived fields are stored nowhere. Each runtime key
   has a zod schema. The registry covers `keyof ServerConfig` **at compile time**. A new field that
   isn't classified fails `typecheck` instead of becoming uneditable without notice.
 - `settings.service.ts` keeps the durable store and a synchronous cache in memory, because reads are
@@ -213,9 +217,9 @@ name its game, and `BEACON_GAMES` says which games this server takes.
   `loadConfig` couldn't produce.
 - `live-config.ts` holds `createLiveConfig(boot, settings)`, the **live `ServerConfig`** that every
   consumer injects as `SERVER_CONFIG`. The live config has the same shape and type as
-  `loadConfig()`. The 42 runtime fields read the settings cache, and `capabilities` recomputes from
+  `loadConfig()`. The 43 runtime fields read the settings cache, and `capabilities` recomputes from
   them. The deploy-time fields come from the boot snapshot. `liveView(src, { to: "from" })` builds
-  the readers for the eight config slices and the three rate limiters per DID. So the rule that
+  the readers for the nine config slices and the three rate limiters per DID. So the rule that
   nothing copies a value holds at compile time. An operator's change then reaches the request path
   and the signed descriptor with no redeploy.
 - `settings-report.ts` builds the view the admin ops answer with. The view lists every field and
@@ -290,6 +294,8 @@ client.
 | `GET`  | `/places?cells=…&categories=…`            | **Places:** summaries from the dataset in the queried cells                       |
 | `GET`  | `/places/:unique`                         | **Places:** one place with its GeoJSON geometry and provenance                    |
 | `GET`  | `/places/taxonomy`                        | **Places:** the category and subcategory vocabulary a proposal picks from         |
+| `POST` | `/reports`                                | **Player:** report a player, room, item, media file or scout to the operator      |
+| `POST` | `/reports/mine`                           | **Player:** read **your own** reports and where each stands                       |
 | `POST` | `/places/propose`                         | **Player:** propose a place or fields for one, which records a `pending` proposal |
 | `POST` | `/places/proposals/fetch`                 | **Player:** read **your own** submissions and their outcomes                      |
 | `POST` | `/places/admin/atlas/upload`              | **Places admin:** stage an uploaded volume archive and preview it                 |
@@ -320,6 +326,7 @@ client.
 | `POST` | `/admin/settings/get` `/set` `/reset`     | **Admin:** read the configuration, set several keys in one write or reset them    |
 | `POST` | `/admin/news/post` `/update` `/remove`    | **Admin:** publish, replace and remove news posts                                 |
 | `POST` | `/admin/news/fetch`                       | **Admin:** every news post, expired ones included                                 |
+| `POST` | `/admin/reports/fetch` `/resolve`         | **Admin:** read the player reports and resolve every open one on a target         |
 | `GET`  | `/docs`, `/docs/openapi.json`             | the OpenAPI document and its browsable UI (`BEACON_DOCS`)                         |
 | `GET`  | `/`, `/_home/*`                           | the home page for a request that asks for HTML, and its files                     |
 | `GET`  | `/health`, `/health/ready`                | liveness, and readiness backed by the store                                       |
@@ -338,6 +345,9 @@ More on the routes:
 - `/admin/media/remove` answers `400` for an image that a news post shows. The message names the
   post.
 - The blocklist ops take effect at once.
+- `/reports` takes a report from any account that isn't blocked, at every access level. A room on
+  another host answers `400 invalid`, and so does a target the server doesn't hold. A player needs
+  no profile here. The [admin API spec](../../doc/spec/admin-api.md) §8 covers reports.
 - The backup routes answer while the server is locked, as the [deploy
   guide](../../doc/deploy.md#backup) describes. A restore exits the server so it restarts.
 
@@ -408,7 +418,7 @@ hears the news for every game and for its own game. A socket that names none hea
 Copy [`.env.example`](.env.example) to `.env` for local development. The [deploy
 guide](../../doc/deploy.md) covers the deployment settings in context.
 
-**The environment supplies defaults and not the last word.** 42 of these settings are operator
+**The environment supplies defaults and not the last word.** 43 of these settings are operator
 policy. They live in the `settings` table, where an admin changes them without a redeploy. The rest
 are the deployment's shape, its secrets or the access-control settings that protect the others. The
 server reads those from the environment and nowhere else.
@@ -448,6 +458,7 @@ deliberate choice without notice.
 | `BEACON_BLOCKLIST`           | none                     | DIDs refused on signed requests, which **seed** the durable blocklist at boot |
 | `BEACON_ADMINS`              | none                     | the server-wide operator list for the signed admin routes                     |
 | `BEACON_GAMES`               | every game               | the game slugs this server admits, comma-separated                            |
+| `BEACON_REPORT_RETENTION`    | 15552000 (180 days)      | how long a resolved player report is kept, in seconds                         |
 
 Some notes on the core settings:
 
@@ -472,6 +483,8 @@ Some notes on the core settings:
 - An empty `BEACON_GAMES` admits every game, and so does `*`. The descriptor advertises each slug as
   `game:<slug>`. Admission gates placements, room ops, scout reports, place proposals, mail and
   media. A write that names no game is refused either way.
+- `BEACON_REPORT_RETENTION` counts from when an admin resolved a report. An open report is kept
+  until an admin resolves it.
 
 ### Rate limits
 
@@ -486,6 +499,8 @@ Some notes on the core settings:
 | `BEACON_SCOUT_RATE_LIMIT_MAX`             | `120`   | scout relay writes per account per window                  |
 | `BEACON_REACT_RATE_LIMIT_WINDOW_MS`       | `60000` | the `react` window per DID                                 |
 | `BEACON_REACT_RATE_LIMIT_MAX`             | `60`    | reactions per account per window                           |
+| `BEACON_REPORT_RATE_LIMIT_WINDOW_MS`      | `60000` | the report window per DID                                  |
+| `BEACON_REPORT_RATE_LIMIT_MAX`            | `10`    | reports per account per window                             |
 | `BEACON_PLAYER_READ_RATE_LIMIT_WINDOW_MS` | `60000` | the window per IP for the anonymous **player-state** reads |
 | `BEACON_PLAYER_READ_RATE_LIMIT_MAX`       | `600`   | player-state reads per IP per window                       |
 | `BEACON_PLACES_READ_RATE_LIMIT_WINDOW_MS` | `60000` | the window per IP for the public places reads              |
@@ -507,6 +522,8 @@ Some notes on the limits:
 - The scout relay covers `report` and `cancel`. The relay is a class of its own, so a heartbeat
   can't spend a player's room writes. A deployed scout posts once per covering server per minute.
 - The `react` limit applies **on top of** the player class, so the limit can only tighten.
+- Reports are a class of their own, so a flood of reports can't spend a player's room writes. A
+  player who ran out of room writes can still report.
 - The player-state reads are `/discovery`, `/rooms/:id`, `/profiles/:id` and `/media/:hash`. The
   read limits are a **backstop**. The edge is the real defense, as the [deploy
   guide](../../doc/deploy.md#what-the-edge-owns-and-what-the-server-owns) describes.

@@ -11,12 +11,13 @@ import type { MediaStore } from "./media-store";
 import type { NewsStore } from "./news-store";
 import type { NonceStore } from "./nonce-store";
 import type { ProfileStore } from "./profile-store";
+import type { ReportStore } from "./report-store";
 import type { SettingsStore } from "./settings-store";
 import type { BackupRunStore } from "./backup-run-store";
 
 /**
  * DI token for the resolved {@link StoreBundle} (room + profile + mailbox + media + nonce +
- * geocode-cache + places-dataset + blocklist + access + news + settings stores).
+ * geocode-cache + places-dataset + blocklist + access + news + reports + settings stores).
  */
 export const STORE_BUNDLE = "BEACON_STORE_BUNDLE";
 /** DI token for the custodied-room {@link Store}. */
@@ -39,6 +40,8 @@ export const BLOCKLIST_STORE = "BEACON_BLOCKLIST_STORE";
 export const ACCESS_STORE = "BEACON_ACCESS_STORE";
 /** DI token for the durable {@link NewsStore} (the news feed, `doc/spec/admin-api.md` §7). */
 export const NEWS_STORE = "BEACON_NEWS_STORE";
+/** DI token for the durable {@link ReportStore} (player reports, `doc/spec/admin-api.md` §8). */
+export const REPORT_STORE = "BEACON_REPORT_STORE";
 /** DI token for the durable {@link SettingsStore} (operator-editable runtime settings). */
 export const SETTINGS_STORE = "BEACON_SETTINGS_STORE";
 /** DI token for the durable {@link BackupRunStore} (the backup/restore job log). */
@@ -106,6 +109,11 @@ export const DB_CONNECTIONS = "BEACON_DB_CONNECTIONS";
       inject: [STORE_BUNDLE],
     },
     {
+      provide: REPORT_STORE,
+      useFactory: (b: StoreBundle): ReportStore => b.reports,
+      inject: [STORE_BUNDLE],
+    },
+    {
       provide: SETTINGS_STORE,
       useFactory: (b: StoreBundle): SettingsStore => b.settings,
       inject: [STORE_BUNDLE],
@@ -132,6 +140,7 @@ export const DB_CONNECTIONS = "BEACON_DB_CONNECTIONS";
     BLOCKLIST_STORE,
     ACCESS_STORE,
     NEWS_STORE,
+    REPORT_STORE,
     SETTINGS_STORE,
     BACKUP_RUN_STORE,
     DB_CONNECTIONS,

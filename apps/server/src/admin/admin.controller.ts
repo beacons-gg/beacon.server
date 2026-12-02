@@ -201,7 +201,7 @@ export class AdminController {
   }
 
   /**
-   * Signed read: the whole server configuration (`doc/spec/runtime-settings.md` §5) — the 42
+   * Signed read: the whole server configuration (`doc/spec/runtime-settings.md` §5) — the 43
    * editable settings with their provenance, and the 29 deploy-time fields read-only beside them,
    * so one screen answers both "what is this set to" and "why can I not change it here". Secrets
    * report set/unset only.

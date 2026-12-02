@@ -58,6 +58,8 @@ export const RUNTIME_SETTING_KEYS = [
   "mailboxMaxBody",
   "mailboxSendMax",
   "mailboxSendWindowMs",
+  // Player reports: how long a resolved one is kept.
+  "reportRetentionSeconds",
   // Media budgets.
   "mediaMaxBytes",
   "mediaTypes",
@@ -393,6 +395,10 @@ export const SETTING_SPECS: { readonly [K in RuntimeSettingKey]: SettingSpec<Run
     mailboxSendWindowMs: {
       schema: positiveInt,
       env: "BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS",
+    },
+    reportRetentionSeconds: {
+      schema: positiveInt,
+      env: "BEACON_REPORT_RETENTION",
     },
     mediaMaxBytes: {
       // Asymmetric: `main.ts` sizes the JSON body parser from this at boot (`mediaMaxBytes * 1.4 +

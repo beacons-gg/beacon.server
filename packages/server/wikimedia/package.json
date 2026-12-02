@@ -25,8 +25,8 @@
     "@beaconsgg/place-taxonomy": "workspace:*"
   },
   "devDependencies": {
-    "@beaconsgg/tsconfig": "^1.5.0",
-    "@beaconsgg/vitest-config": "^1.5.0",
+    "@beaconsgg/tsconfig": "^1.7.0",
+    "@beaconsgg/vitest-config": "^1.7.0",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",

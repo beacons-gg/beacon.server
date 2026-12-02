@@ -29,6 +29,7 @@ import { memoryBlobStore, testBlocklist, testGameGate, testMemberList } from "./
 import {
   MemoryAccessStore,
   MemoryNewsStore,
+  MemoryReportStore,
   MemoryBlocklistStore,
   memoryGeocodeCache,
   memoryMailbox,
@@ -102,6 +103,7 @@ function storeBundle(store: InMemoryStore, settings: MemorySettingsStore): Store
     blocklist: new MemoryBlocklistStore(),
     access: new MemoryAccessStore(),
     news: new MemoryNewsStore(),
+    reports: new MemoryReportStore(),
     backupRuns: new MemoryBackupRunStore(),
     // Only boot's read of the restored identity comes here: a server that was never restored.
     connections: {
