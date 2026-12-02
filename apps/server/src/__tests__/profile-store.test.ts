@@ -2,7 +2,7 @@ import { buildProfile, createAccount, signUtf8, verifyProfile } from "@beaconsgg
 import { canonicalJson, type ProfileDoc } from "@beaconsgg/protocol-types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { PgProfileStore } from "../stores/profile.pg.store";
-import type { ProfileStore } from "../stores/profile-store";
+import type { ProfileRecord, ProfileStore } from "../stores/profile-store";
 import { memoryProfiles } from "./memory-stores";
 import { pgTwin, type StoreTwin } from "./pg-twin";
 
@@ -12,9 +12,20 @@ import { pgTwin, type StoreTwin } from "./pg-twin";
  * database, and the memory fake the service suites use.
  */
 
-function profile(id: string, version: number, revoked: string[] = []): ProfileDoc {
-  // The store treats a ProfileDoc as opaque JSON; a minimal shape is enough for durability.
-  return { id, version, revoked } as unknown as ProfileDoc;
+function profile(id: string, version: number, revoked: string[] = []): ProfileRecord {
+  // The store treats a ProfileDoc as opaque JSON past its `proof`, which marks a held profile.
+  const proof = { type: "Ed25519", key: id, sig: "x" };
+  const doc = { id, version, revoked, proof } as unknown as ProfileDoc;
+  return { id: doc.id, version, profile: doc, keptRevoked: [] };
+}
+
+/** What a removal leaves: the account, the version and the kept revocations, with no profile. */
+function removed(id: string, version: number, keptRevoked: string[] = []): ProfileRecord {
+  return {
+    id: id as ProfileRecord["id"],
+    version,
+    keptRevoked: keptRevoked as ProfileRecord["keptRevoked"],
+  };
 }
 
 /**
@@ -33,13 +44,8 @@ function memoryBackend(): StoreTwin<ProfileStore> {
   };
 }
 
-const backends: StoreTwin<ProfileStore>[] = [
-  memoryBackend(),
-  {
-    ...pgTwin((pool) => new PgProfileStore(pool), ["profiles"]),
-    name: "PgProfileStore",
-  },
-];
+const pg = pgTwin((pool) => new PgProfileStore(pool), ["profiles"]);
+const backends: StoreTwin<ProfileStore>[] = [memoryBackend(), { ...pg, name: "PgProfileStore" }];
 
 describe.each(backends)("ProfileStore durability — $name", (backend) => {
   beforeEach(() => backend.reset());
@@ -52,7 +58,9 @@ describe.each(backends)("ProfileStore durability — $name", (backend) => {
     const all = await b.all();
     expect(all).toHaveLength(1);
     expect(all[0]?.id).toBe("did:key:acct1");
-    expect((all[0] as unknown as { revoked: string[] }).revoked).toContain("did:key:deviceX");
+    expect((all[0]?.profile as unknown as { revoked: string[] }).revoked).toContain(
+      "did:key:deviceX",
+    );
   });
 
   it("keeps a newer app's field through a reopen, still verifiable", async () => {
@@ -63,11 +71,11 @@ describe.each(backends)("ProfileStore durability — $name", (backend) => {
     const sig = signUtf8(canonicalJson(newer), account.root.privateKey);
     const doc = { ...newer, proof: { type: "Ed25519", key: account.did, sig } } as ProfileDoc;
     const a = await backend.open();
-    await a.put(doc);
+    await a.put({ id: doc.id, version: doc.version, profile: doc, keptRevoked: [] });
 
     const [stored] = await (await backend.open()).all();
-    expect(stored).toMatchObject({ pronouns: "they/them" });
-    expect(verifyProfile(stored)).toBe(true);
+    expect(stored?.profile).toMatchObject({ pronouns: "they/them" });
+    expect(verifyProfile(stored?.profile)).toBe(true);
   });
 
   it("upserts by account id (latest write wins)", async () => {
@@ -76,16 +84,67 @@ describe.each(backends)("ProfileStore durability — $name", (backend) => {
     await s.put(profile("did:key:acct1", 5, ["did:key:deviceY"]));
     const all = await s.all();
     expect(all).toHaveLength(1);
-    expect((all[0] as unknown as { version: number }).version).toBe(5);
+    expect(all[0]?.version).toBe(5);
+  });
+
+  it("keeps a removal's record through a reopen, and counts only the profiles held", async () => {
+    const a = await backend.open();
+    await a.put(profile("did:key:acct1", 2, ["did:key:deviceX"]));
+    await a.put(profile("did:key:acct2", 1));
+    await a.put(removed("did:key:acct1", 3, ["did:key:deviceX"]));
+    const b = await backend.open();
+    const byId = new Map((await b.all()).map((r) => [r.id, r]));
+    expect(byId.get("did:key:acct1" as ProfileRecord["id"])).toEqual(
+      removed("did:key:acct1", 3, ["did:key:deviceX"]),
+    );
+    expect(await b.count()).toBe(1);
+
+    // Publishing again clears the removal and keeps the revocations it kept.
+    const back = { ...profile("did:key:acct1", 4), keptRevoked: ["did:key:deviceX"] };
+    await b.put(back as ProfileRecord);
+    const [again] = (await (await backend.open()).all()).filter((r) => r.id === "did:key:acct1");
+    expect(again).toEqual(back);
+    expect(await b.count()).toBe(2);
   });
 
   it("copies in and out: changing a profile after put, or after all, does not reach the store", async () => {
     const s = await backend.open();
     const doc = profile("did:key:acct1", 2, ["did:key:deviceX"]);
     await s.put(doc);
-    (doc as unknown as { revoked: string[] }).revoked.push("did:key:deviceY");
+    (doc.profile as unknown as { revoked: string[] }).revoked.push("did:key:deviceY");
     const [read] = await s.all();
-    (read as unknown as { revoked: string[] }).revoked.length = 0;
+    (read?.profile as unknown as { revoked: string[] }).revoked.length = 0;
     expect(await s.all()).toEqual([profile("did:key:acct1", 2, ["did:key:deviceX"])]);
+  });
+});
+
+describe("PgProfileStore across a rollback to a build without the removal columns", () => {
+  beforeEach(() => pg.reset());
+
+  it("leaves a removed row whose doc an older build reads revocations from", async () => {
+    await (await pg.open()).put(removed("did:key:acct1", 3, ["did:key:deviceX"]));
+    // A build before 0033 reads `doc` alone. The statement raises unless the doc lists the device.
+    await pg.query(
+      "DO $$ BEGIN IF NOT (SELECT doc->'revoked' ? 'did:key:deviceX' FROM profiles " +
+        "WHERE id = 'did:key:acct1') THEN RAISE EXCEPTION 'revoked list missing'; END IF; END $$",
+    );
+  });
+
+  it("reads a profile an older build wrote over a removed row as held", async () => {
+    const s = await pg.open();
+    await s.put(removed("did:key:acct1", 3, ["did:key:deviceX"]));
+    // The older build's upsert sets `doc` only, so `kept_revoked` stays.
+    const back = { id: "did:key:acct1", version: 4, proof: { sig: "x" } };
+    await pg.query("UPDATE profiles SET doc = $1 WHERE id = 'did:key:acct1'", [
+      JSON.stringify(back),
+    ]);
+    const [read] = await s.all();
+    expect(read).toEqual({
+      id: "did:key:acct1",
+      version: 4,
+      profile: back,
+      keptRevoked: ["did:key:deviceX"],
+    });
+    expect(await s.count()).toBe(1);
   });
 });

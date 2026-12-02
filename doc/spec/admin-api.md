@@ -100,7 +100,7 @@ and `GET /places`. The admin routes add what those don't show.
   writeLocked,                 // whether the server is locked read-only
   counts: {
     rooms,                     // live rooms of every type
-    profiles,                  // published profiles
+    profiles,                  // published profiles, removed ones left out
     places, placesRetired,
     conflictsPending,          // unresolved place conflicts
     snapshots,                 // recorded place runs
@@ -284,7 +284,8 @@ admin answers some. A request also counts against the player's write budget.
 Add and decline answer `{ entry }`. Decline answers `400` when the account has no pending request.
 Remove answers `{ removed }`: a member loses write access, and a declined player may ask again.
 `admitAll` answers `{ added }`. Changing the level admits nobody by itself, so `admitAll` is how a
-live server moves off `open` without shutting out its players.
+live server moves off `open` without shutting out its players. An account whose player removed the
+profile has no profile here, so `admitAll` leaves the account out.
 
 The list is a durable table (`access_members`) behind an in-memory cache, so the check on each write
 is a map lookup. An admin can manage the list at any level and so build it before closing the

@@ -213,7 +213,18 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       { kind: "putRoom", room: makeJarRoom("a@test.example") },
       { kind: "putRoom", room: makeJarRoom("b@test.example") },
     ]);
-    await profiles.put({ id: "did:key:zSomeone" } as ProfileDoc);
+    await profiles.put({
+      id: "did:key:zSomeone",
+      version: 1,
+      profile: { id: "did:key:zSomeone" } as ProfileDoc,
+      keptRevoked: [],
+    });
+    // A removed profile is no profile held: the count leaves it out.
+    await profiles.put({
+      id: "did:key:zGone",
+      version: 2,
+      keptRevoked: [],
+    });
     await media.put({
       hash: "h1",
       type: "image/webp",

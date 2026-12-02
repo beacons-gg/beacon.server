@@ -30,8 +30,8 @@ const doc = serverOpenApiDocument(
 /** Every route the app mounts. */
 const MOUNTED: MountedRoute[] = APP_CONTROLLERS.flatMap((controller) => mountedRoutes(controller));
 
-/** The one POST that is signed but carries no op envelope: a profile doc is signed by its account. */
-const UNSIGNED_POSTS = ["profiles"];
+/** The POSTs that are signed but carry no op envelope: a profile doc and a removal are root-signed. */
+const UNSIGNED_POSTS = ["profiles", "profiles/remove"];
 
 interface Operation {
   requestBody?: unknown;

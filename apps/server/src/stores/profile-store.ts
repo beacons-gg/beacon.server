@@ -1,4 +1,22 @@
-import type { ProfileDoc } from "@beaconsgg/protocol-types";
+import type { DidKey, ProfileDoc } from "@beaconsgg/protocol-types";
+
+/**
+ * What the published-profile registry holds for one account (beacon.core `doc/spec/identity.md`
+ * §6 and §6.3): the latest accepted profile, or the record a removal leaves in its place.
+ */
+export interface ProfileRecord {
+  /** The account's did:key. */
+  id: DidKey;
+  /** The latest accepted profile, absent once the player removed it. */
+  profile?: ProfileDoc;
+  /** The high-water version: the profile's, or the removal's. */
+  version: number;
+  /**
+   * The devices a removed profile revoked. A removal keeps them, and they stay refused after the
+   * player publishes again, since a client can't read the removed list back to carry it forward.
+   */
+  keptRevoked: DidKey[];
+}
 
 /**
  * Durable persistence for the published-profile registry (beacon.core `doc/spec/identity.md` §6) —
@@ -12,10 +30,10 @@ import type { ProfileDoc } from "@beaconsgg/protocol-types";
  * interface is promise-based.
  */
 export interface ProfileStore {
-  /** Upsert the latest accepted profile for an account (keyed by `id` = account did:key). */
-  put(profile: ProfileDoc): Promise<void>;
-  /** Every stored profile — read once on boot to rehydrate the in-memory registry. */
-  all(): Promise<ProfileDoc[]>;
-  /** Registry size — a cheap operational count for `admin.status` (`doc/spec/admin-api.md` §3). */
+  /** Upsert the account's record, keyed by `id`. */
+  put(record: ProfileRecord): Promise<void>;
+  /** Every record, removed ones included: read once on boot to rehydrate the in-memory registry. */
+  all(): Promise<ProfileRecord[]>;
+  /** The profiles held, removed ones left out: a cheap count for `admin.status` (`doc/spec/admin-api.md` §3). */
   count(): Promise<number>;
 }
