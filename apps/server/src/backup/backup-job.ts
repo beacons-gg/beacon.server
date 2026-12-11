@@ -11,7 +11,7 @@ import {
 } from "@beaconsgg/protocol-types";
 import type { PoolClient } from "pg";
 import { to as copyTo } from "pg-copy-streams";
-import { blobKey, MEDIA_CACHE_CONTROL, type MediaBlobStore } from "../media/media-blob";
+import type { MediaBlobStore } from "../media/media-blob";
 import { PROCESS_STARTED_AT } from "../server-identity";
 import { SETTING_SPECS } from "../settings/registry";
 import type { SettingsService } from "../settings/settings.service";
@@ -24,11 +24,15 @@ import {
   type BackupTableShape,
 } from "./backup-db";
 import {
+  APP_DATA_FILES,
+  backupPath,
   copyVerifiedFiles,
   fileSkipped,
+  MEDIA_FILES,
   type FileDeps,
-  type MediaFault,
-  type MediaRow,
+  type FileFault,
+  type FileKind,
+  type FileRow,
 } from "./backup-files";
 import type { BackupRunPatch } from "../stores/backup-run-store";
 import type { DbConnections } from "../stores/store.factory";
@@ -178,6 +182,8 @@ export class RunProgress {
 export interface BackupJobDeps extends FileDeps {
   connections: DbConnections;
   blobs: Pick<MediaBlobStore, "read">;
+  /** Where cold saves are, or null when the database holds them all. */
+  appDataBucket: Pick<MediaBlobStore, "read"> | null;
   settings: Pick<SettingsService, "state" | "all">;
   /** The server's identity: `recoveryPhrase` resolves undefined for an ephemeral one. */
   identity: { account: { did: string }; recoveryPhrase(): Promise<string | undefined> };
@@ -336,12 +342,14 @@ async function copyTable(
 interface SnapshotResult {
   schemaVersion: number;
   tables: BackupManifest["tables"];
-  media: MediaRow[];
+  media: FileRow[];
+  /** The cold saves whose bodies are in the bucket. */
+  appData: FileRow[];
 }
 
 /**
- * Open one read-only snapshot, stream every table to `db/<folder>/`, and read the `media` rows from
- * the same snapshot, then end the transaction. Files are copied after this returns, so a long photo
+ * Open one read-only snapshot, stream every table to `db/<folder>/`, and read which files the rows
+ * name from the same snapshot, then end the transaction. Files are copied after this returns, so a long photo
  * copy never holds a transaction open.
  */
 async function snapshotDatabase(
@@ -373,39 +381,41 @@ async function snapshotDatabase(
       progress.tick();
     }
 
-    const media = await client.query<{ hash: string; size: string; type: string }>(
-      "SELECT hash, size, type FROM media ORDER BY hash",
-    );
-    await client.query("COMMIT");
-    return {
-      schemaVersion,
-      tables,
-      media: media.rows.map((r) => ({ hash: r.hash, size: Number(r.size), type: r.type })),
+    const fileRows = async ({ table, idColumn, type }: FileKind): Promise<FileRow[]> => {
+      const { rows } = await client.query<Omit<FileRow, "size"> & { size: string | number }>(
+        `SELECT ${idColumn} AS id, hash, size, ${type === undefined ? "type" : `'${type}' AS type`} ` +
+          `FROM ${table} WHERE ${idColumn} IS NOT NULL ORDER BY ${idColumn}`,
+      );
+      return rows.map((row) => ({ ...row, size: Number(row.size) }));
     };
+    const media = await fileRows(MEDIA_FILES);
+    const appData = await fileRows(APP_DATA_FILES);
+    await client.query("COMMIT");
+    return { schemaVersion, tables, media, appData };
   });
 }
 
-const BACKUP_FAULT_TEXT: Record<MediaFault, string> = {
+const BACKUP_FAULT_TEXT: Record<FileFault, string> = {
   missing: "file is missing from this server",
   corrupt: "file does not match its hash",
 };
 
-/** Copy the files the snapshot's rows name, and report the hashes that could not be copied. */
-async function copyMedia(
+/** Copy the files the snapshot's rows name, and report the ids that could not be copied. */
+async function copyFiles(
   deps: BackupJobDeps,
   bucket: BackupBucket,
-  rows: readonly MediaRow[],
+  kind: FileKind,
+  source: Pick<MediaBlobStore, "read"> | null,
+  rows: readonly FileRow[],
   progress: RunProgress,
   signal: AbortSignal,
 ): Promise<string[]> {
-  progress.stats.mediaTotal = rows.length;
-  progress.tick();
-
+  if (rows.length === 0) return [];
   // Listed once, up front: a top-up run must not ask about, or hash, the whole library file by file.
-  const existing = await bucket.objectSizes("media/");
+  const existing = await bucket.objectSizes(kind.folder);
   const pending = rows.filter((row) => {
     // A file with the wrong size is copied over: a partial or foreign object is not this file.
-    if (existing.get(`media/${blobKey(row.hash)}`) !== row.size) return true;
+    if (existing.get(backupPath(kind, row.id)) !== row.size) return true;
     fileSkipped(progress, row);
     return false;
   });
@@ -414,11 +424,12 @@ async function copyMedia(
     deps,
     pending,
     {
-      open: (hash, s) => deps.blobs.read(hash, s),
+      kind,
+      open: (id, s) => source?.read(id, s) ?? Promise.resolve(undefined),
       store: (row, bytes) =>
-        bucket.put(`media/${blobKey(row.hash)}`, bytes, {
+        bucket.put(backupPath(kind, row.id), bytes, {
           contentType: row.type,
-          cacheControl: MEDIA_CACHE_CONTROL,
+          ...(kind.cacheControl === undefined ? {} : { cacheControl: kind.cacheControl }),
         }),
       faultText: BACKUP_FAULT_TEXT,
       progress,
@@ -426,6 +437,17 @@ async function copyMedia(
     signal,
   );
 }
+
+/** What the manifest says about one kind of file. */
+const fileTotals = (
+  rows: readonly FileRow[],
+  missing: readonly string[],
+): BackupManifest["media"] => ({
+  count: rows.length,
+  // All rows, like `count`: this is what the data weighs on the server restored to.
+  bytes: rows.reduce((sum, row) => sum + row.size, 0),
+  missing: missing.length,
+});
 
 /** The body of a backup; throws to fail the run. Returns whether the server was locked for it. */
 export async function runBackup(
@@ -480,7 +502,19 @@ export async function runBackup(
   // Judged after the snapshot, so `locked` cannot claim a lock lifted around the moment it was taken.
   const lockedAtSnapshot = lockHeld(deps, lock);
 
-  const missing = await copyMedia(deps, bucket, snapshot.media, progress, signal);
+  const { media, appData } = snapshot;
+  progress.stats.mediaTotal = media.length + appData.length;
+  progress.tick();
+  const missing = await copyFiles(deps, bucket, MEDIA_FILES, deps.blobs, media, progress, signal);
+  const missingSaves = await copyFiles(
+    deps,
+    bucket,
+    APP_DATA_FILES,
+    deps.appDataBucket,
+    appData,
+    progress,
+    signal,
+  );
 
   if (writeIdentity) {
     // The whole file is the phrase, the `file` key provider's format (it trims a trailing newline).
@@ -504,12 +538,8 @@ export async function runBackup(
     locked,
     identity: writeIdentity,
     tables: snapshot.tables,
-    media: {
-      count: snapshot.media.length,
-      // All rows, like `count`: this is what the data weighs on the server restored to.
-      bytes: snapshot.media.reduce((sum, row) => sum + row.size, 0),
-      missing: missing.length,
-    },
+    media: fileTotals(media, missing),
+    appData: fileTotals(appData, missingSaves),
   });
   // Last of all: until this lands, the previous manifest still names the previous good backup.
   await bucket.put("manifest.json", `${JSON.stringify(manifest, null, 2)}\n`, {
@@ -524,6 +554,11 @@ export async function runBackup(
   if (missing.length === 0) {
     await clean("the older media-missing.txt", () => bucket.remove("media-missing.txt"));
   }
+  // Every write of a cold save makes a new file, so the ones it replaced would pile up here.
+  const kept = new Set(appData.map((row) => backupPath(APP_DATA_FILES, row.id)));
+  await clean("the app data files of earlier backups", () =>
+    bucket.removeTree(APP_DATA_FILES.folder, (path) => kept.has(path)),
+  );
   await clean("earlier database folders", async () => {
     for (const name of await bucket.folders("db/")) {
       if (name !== folder) await bucket.removeTree(`db/${name}/`);

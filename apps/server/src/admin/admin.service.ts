@@ -1,6 +1,7 @@
 import type { AdminStatus } from "@beaconsgg/protocol-types";
 import type { Store } from "@beaconsgg/policy-engine";
 import type { DescriptorFacts } from "../server-identity";
+import type { AppDataStore } from "../stores/app-data-store";
 import type { MediaStore } from "../stores/media-store";
 import type { PlaceStore } from "../stores/place-store";
 import type { ProfileStore } from "../stores/profile-store";
@@ -19,6 +20,7 @@ export class AdminService {
     private readonly profiles: ProfileStore,
     private readonly media: MediaStore,
     private readonly places: PlaceStore,
+    private readonly appData: AppDataStore,
     private readonly facts: () => DescriptorFacts,
     /** A thunk, because the lock is a live setting and this object outlives any one read of it. */
     private readonly writeLocked: () => boolean,
@@ -26,19 +28,21 @@ export class AdminService {
     private readonly accessPending: () => number,
     /** Player reports no admin has resolved yet. */
     private readonly reportsOpen: () => Promise<number>,
-    /** `ServerConfig.mediaLimitBytes`. */
-    private readonly mediaLimitBytes?: number,
+    /** The storage limits whoever hosts the server set, each absent when there is none. */
+    private readonly limits: { mediaLimitBytes?: number; appDataHotLimitBytes?: number } = {},
   ) {}
 
   async status(): Promise<AdminStatus> {
-    const [rooms, profiles, mediaStats, placeStats, reportsOpen] = await Promise.all([
+    const [rooms, profiles, mediaStats, placeStats, appData, reportsOpen] = await Promise.all([
       this.store.countRooms(),
       this.profiles.count(),
       this.media.stats(),
       this.places.stats(),
+      this.appData.totals(),
       this.reportsOpen(),
     ]);
     const facts = this.facts();
+    const { mediaLimitBytes, appDataHotLimitBytes } = this.limits;
     return {
       host: facts.host,
       name: facts.name,
@@ -60,7 +64,11 @@ export class AdminService {
         mediaUnreviewed: mediaStats.unreviewed,
         accessPending: this.accessPending(),
         reportsOpen,
-        ...(this.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: this.mediaLimitBytes }),
+        appDataSaves: appData.saves,
+        appDataHotBytes: appData.hotBytes,
+        appDataColdBytes: appData.coldBytes,
+        ...(mediaLimitBytes === undefined ? {} : { mediaLimitBytes }),
+        ...(appDataHotLimitBytes === undefined ? {} : { appDataHotLimitBytes }),
       },
     };
   }

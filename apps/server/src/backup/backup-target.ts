@@ -317,10 +317,15 @@ export class BackupBucket {
     return names;
   }
 
-  /** Remove every object under `path`. Paged, so a large folder never sits in memory. */
-  async removeTree(path: string): Promise<void> {
+  /**
+   * Remove every object under `path` but those `keep` says to leave, each named by its path relative
+   * to the prefix. Paged, so a large folder never sits in memory.
+   */
+  async removeTree(path: string, keep: (path: string) => boolean = () => false): Promise<void> {
     for await (const page of this.listPages(path)) {
-      const keys = (page.Contents ?? []).flatMap((c) => (c.Key !== undefined ? [c.Key] : []));
+      const keys = (page.Contents ?? [])
+        .flatMap((c) => (c.Key !== undefined ? [c.Key] : []))
+        .filter((key) => !keep(key.slice(this.root.length)));
       for (let i = 0; i < keys.length; i += REMOVE_CONCURRENCY) {
         await Promise.all(
           keys.slice(i, i + REMOVE_CONCURRENCY).map((Key) =>

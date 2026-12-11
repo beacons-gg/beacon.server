@@ -30,8 +30,8 @@ the split, and the compiler refuses a new field that nobody has classified.
 
 | Kind        | Count | Where the value lives                                            |
 | ----------- | ----- | ---------------------------------------------------------------- |
-| Runtime     | 43    | the `settings` table, with the environment as the default        |
-| Deploy-time | 36    | the environment only                                             |
+| Runtime     | 47    | the `settings` table, with the environment as the default        |
+| Deploy-time | 38    | the environment only                                             |
 | Derived     | 1     | nowhere: `capabilities` is computed from the toggles and `games` |
 
 A stored copy of a derived field would be a second truth that goes stale when a toggle moves, so the
@@ -39,17 +39,17 @@ server computes `capabilities` on each read.
 
 ### 3.1 Deploy-time
 
-| Group                | Fields                                                                      | Why the field stays in the environment                                                       |
-| -------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Bootstrap            | `databaseUrl`, `pgPoolSize`, `maxNonces` and `writerLockWaitMs`             | the server needs the database before it can read settings from it                            |
-| Listen               | `port` and `host`                                                           | `port` binds at boot, and `host` is part of every room id clients already hold               |
-| Identity and secrets | `mnemonic`, `keyProvider`, `keyFile` and `keyPassphrase`                    | changing them changes the server's DID, and no admin op may read them back                   |
-| Media storage        | `mediaBackend`, `mediaDir` and the seven `mediaS3*` fields                  | the backend is picked at boot, and the S3 credentials are secrets                            |
-| Hosting limits       | `mediaLimitBytes`, `restoreDatabaseLimitBytes` and `backupPrivateEndpoints` | whoever hosts the server sets these, and an admin op that could raise them would defeat them |
-| Paths                | `atlasStagingDir` and `atlasVolumesDir`                                     | deploy paths; `atlasVolumesDir` also bounds which files an admin op may read                 |
-| Access control       | `admins`, `corsOrigins` and `trustProxy`                                    | see §3.3                                                                                     |
-| Data shape           | `placesCellPrecision`                                                       | see §3.4                                                                                     |
-| Boot-mounted         | `version`, `docsEnabled`, `docsPath` and the five `home*` fields            | the build's version, and routes mounted once at boot                                         |
+| Group                | Fields                                                                                              | Why the field stays in the environment                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Bootstrap            | `databaseUrl`, `pgPoolSize`, `maxNonces` and `writerLockWaitMs`                                     | the server needs the database before it can read settings from it                            |
+| Listen               | `port` and `host`                                                                                   | `port` binds at boot, and `host` is part of every room id clients already hold               |
+| Identity and secrets | `mnemonic`, `keyProvider`, `keyFile` and `keyPassphrase`                                            | changing them changes the server's DID, and no admin op may read them back                   |
+| Media storage        | `mediaBackend`, `mediaDir` and the seven `mediaS3*` fields                                          | the backend is picked at boot, and the S3 credentials are secrets                            |
+| Hosting limits       | `mediaLimitBytes`, `appDataHotLimitBytes`, `restoreDatabaseLimitBytes` and `backupPrivateEndpoints` | whoever hosts the server sets these, and an admin op that could raise them would defeat them |
+| Paths                | `atlasStagingDir` and `atlasVolumesDir`                                                             | deploy paths; `atlasVolumesDir` also bounds which files an admin op may read                 |
+| Access control       | `admins`, `corsOrigins` and `trustProxy`                                                            | see §3.3                                                                                     |
+| Data shape           | `placesCellPrecision`                                                                               | see §3.4                                                                                     |
+| Boot-mounted         | `version`, `sourceUrl`, `docsEnabled`, `docsPath` and the five `home*` fields                       | the build's version, and routes mounted once at boot                                         |
 
 ### 3.2 Runtime
 
@@ -59,10 +59,11 @@ Every operator policy setting is runtime:
   `publicUrl`.
 - **Admission:** `games`.
 - **The read-only lock:** `writeLocked`.
-- **Capability toggles:** `mailboxEnabled`, `mediaEnabled`, `geocodeEnabled`, `placesEnabled`,
-  `placesContributionsEnabled` and `placesContribExportEnabled`.
+- **Capability toggles:** `mailboxEnabled`, `mediaEnabled`, `appDataEnabled`, `geocodeEnabled`,
+  `placesEnabled`, `placesContributionsEnabled` and `placesContribExportEnabled`.
 - **Mailbox:** `mailboxTtlSeconds`, `mailboxMaxBody`, `mailboxSendMax` and `mailboxSendWindowMs`.
 - **Reports:** `reportRetentionSeconds`.
+- **App data:** `appDataMaxBytes`, `appDataAccountBytes` and `appDataRetentionDays`.
 - **Media:** `mediaMaxBytes`, `mediaTypes`, `mediaQuotaBytes`, `mediaRateMax`, `mediaRateWindowMs`
   and `mediaCdnUrl`.
 - **Geocode:** `geoUserAgent`, `geocodeProvider`, `geocodeEndpoint`, `geocodePrecision`,
@@ -84,6 +85,8 @@ exists, such as `gameSlugSchema` and `serverAccessLevelSchema`. Some schemas are
 - `mailboxMaxBody` can't exceed the wire's own cap of 4096 bytes (`MAX_MAILBOX_BODY`). The wire
   refuses a longer body whatever the setting says, so a larger value would be a limit no message
   reaches. `loadConfig` refuses a larger `BEACON_MAILBOX_MAX_BODY` at boot too.
+- `appDataMaxBytes` can't exceed the wire's own cap of 4 MiB (`MAX_APP_DATA_BYTES`). `loadConfig`
+  refuses a larger `BEACON_APPDATA_MAX_BYTES` at boot too.
 - `coverage` can't be empty, since an empty list would advertise no coverage in a signed descriptor.
 
 ### 3.3 Access control stays in the environment
@@ -115,12 +118,15 @@ runtime. A raised value is clamped to the boot value, so the number the console 
 force (§4.1). The body parser is sized whether media is on or off, so turning media on at runtime
 works.
 
+The parser also leaves room for the largest save the wire allows, whatever `appDataMaxBytes` says. An
+admin can therefore raise that setting at runtime up to the wire's cap.
+
 **A capability turned on at runtime has to work in full.** Three rules follow:
 
 - A consumer that needs media asks whether media is on at each use. The place import that re-hosts
   photos is one such consumer.
 - A periodic job starts at boot whatever the setting says and checks the capability on each tick.
-  The mailbox and geocode expiry sweeps work this way.
+  The mailbox and geocode expiry sweeps and the app data pass work this way.
 - The nonce log and its sweep run on every server, so turning on a signed capability never leaves a
   route without replay protection.
 

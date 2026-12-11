@@ -11,6 +11,17 @@ import {
   accessEntrySchema,
   accessResultSchema,
   adminReportSchema,
+  appDataCheckResultSchema,
+  appDataDeleteResultSchema,
+  appDataFetchResultSchema,
+  appDataHeaderSchema,
+  appDataHeldSchema,
+  appDataLimitsSchema,
+  appDataPutResultSchema,
+  appDataReadersResultSchema,
+  appDataReadersSchema,
+  appDataRefusalSchema,
+  appDataUploadSchema,
   discoveryResponseSchema,
   type ErrorCode,
   errorResultSchema,
@@ -117,6 +128,17 @@ const RESPONSE_SCHEMAS: Record<string, z.ZodType> = {
   PlaceAtlasSurvey: placeAtlasSurveySchema,
   PlaceAtlasPin: placeAtlasPinSchema,
   MailboxMessage: mailboxMessageSchema,
+  AppDataHeld: appDataHeldSchema,
+  AppDataLimits: appDataLimitsSchema,
+  AppDataCheckResult: appDataCheckResultSchema,
+  AppDataFetchResult: appDataFetchResultSchema,
+  AppDataPutResult: appDataPutResultSchema,
+  AppDataReadersResult: appDataReadersResultSchema,
+  AppDataDeleteResult: appDataDeleteResultSchema,
+  AppDataRefusal: appDataRefusalSchema.meta({
+    description:
+      "A refusal of an app data request: a `Refusal` with the details its code comes with.",
+  }),
   AdminStatus: adminStatusSchema,
   BlockEntry: blockEntrySchema,
   AccessEntry: accessEntrySchema,
@@ -138,6 +160,9 @@ const RESPONSE_SCHEMAS: Record<string, z.ZodType> = {
 const REQUEST_SCHEMAS: Record<string, z.ZodType> = {
   OpEnvelope: opEnvelopeSchema,
   MediaUpload: mediaUploadSchema,
+  AppDataUpload: appDataUploadSchema,
+  AppDataHeader: appDataHeaderSchema,
+  AppDataReaders: appDataReadersSchema,
   // The read twin, and as input, so open: the server keeps the fields a newer app signed and this
   // build does not know, and serves them back on `GET /profiles/{id}`.
   ProfileDoc: profileDocReadSchema,
@@ -288,12 +313,15 @@ const CORE_CODES = {
   unknownProposal: "No proposal has that id.",
   unknownRun: "No run has that id.",
   noAbout: "The operator has set no about text.",
+  unknownProfile:
+    "No profile for that account is published to this server. An app data write needs one.",
+  tooLarge: "The body, or a value in the body, is over the server's limit.",
+  quotaExceeded: "The account's quota or the server's storage is full.",
 } satisfies Record<ErrorCode, string>;
 
 /** Every code this server refuses with over HTTP: the core protocol's, then its own. */
 export const REFUSAL_CODES: Readonly<Record<string, string>> = {
   ...CORE_CODES,
-  tooLarge: "The body, or a value in the body, is over the server's limit.",
   replayed: "The nonce was used before by a signed read.",
   conflict:
     "The server's state refuses the request: another account holds the room id, or a backup or " +
@@ -306,9 +334,7 @@ export const REFUSAL_CODES: Readonly<Record<string, string>> = {
   unsupportedType: "This server does not take the media type.",
   hashMismatch: "The bytes do not match the signed hash.",
   metadataPresent: "The image carries EXIF or GPS metadata. Strip the metadata and upload again.",
-  quotaExceeded: "The account's media quota or the server's storage is full.",
   upstreamUnavailable: "The geocoder this server proxies did not answer.",
-  unknownProfile: "No profile for that account is published to this server.",
 };
 
 /**
@@ -420,6 +446,12 @@ const SIGNED_REFUSALS: Refusals = {
     "(`deviceRevoked`).",
 };
 
+/** The same for a route that answers a blocked account about its own private data. */
+const OWNER_REFUSALS: Refusals = {
+  ...SIGNED_REFUSALS,
+  "403": "The account revoked the signing device (`deviceRevoked`).",
+};
+
 /** What the operator gate adds. */
 const ADMIN_REFUSALS: Refusals = {
   "403": "The signer is not on `BEACON_ADMINS` (`denied`).",
@@ -439,6 +471,11 @@ const LOCKED: Refusals = { "503": SHARED_RESPONSES.WriteLocked };
  * the same as a shared one is a `$ref` to it.
  */
 function refusals(...sets: Refusals[]): Record<string, unknown> {
+  return refusalsAs("Refusal", sets);
+}
+
+/** {@link refusals} on a route whose own refusals have a schema with more details. */
+function refusalsAs(schema: string, sets: Refusals[]): Record<string, unknown> {
   const merged: Record<string, string[]> = {};
   for (const set of sets) {
     for (const [status, sentence] of Object.entries(set)) (merged[status] ??= []).push(sentence);
@@ -449,7 +486,7 @@ function refusals(...sets: Refusals[]): Record<string, unknown> {
       const shared = Object.entries(SHARED_RESPONSES).find(([, text]) => text === description)?.[0];
       return [
         status,
-        shared ? { $ref: `#/components/responses/${shared}` } : res(description, ref("Refusal")),
+        shared ? { $ref: `#/components/responses/${shared}` } : res(description, ref(schema)),
       ];
     }),
   );
@@ -487,6 +524,10 @@ interface SignedDoc extends RouteDoc {
   readLimited?: boolean;
   /** The route is a write a server at `request` or `private` takes from members only. */
   membersOnly?: boolean;
+  /** The route answers an account the server blocked, about its own private data. */
+  answersBlocked?: boolean;
+  /** The component its refusals have, when they carry more than a `Refusal`. */
+  refusal?: string;
 }
 
 /** An unsigned GET route. */
@@ -600,10 +641,10 @@ function signed(
           jsonBody(signedEnvelope(path), `A signed \`OpEnvelope\` carrying ${opNames(path)}.`),
         responses: byStatus({
           "201": res(doc.ok.description, doc.ok.schema),
-          ...refusals(
+          ...refusalsAs(doc.refusal ?? "Refusal", [
             signedMalformed(!body.raw),
             body.raw ? {} : JSON_BODY_REFUSALS,
-            SIGNED_REFUSALS,
+            doc.answersBlocked ? OWNER_REFUSALS : SIGNED_REFUSALS,
             isAdmin(path) ? ADMIN_REFUSALS : {},
             doc.refusals ?? {},
             doc.membersOnly ? NOT_MEMBER : {},
@@ -611,7 +652,7 @@ function signed(
             doc.limited ? LIMITED_WRITE : {},
             doc.readLimited ? LIMITED_SIGNED_READ : {},
             doc.allowWhileLocked ? {} : LOCKED,
-          ),
+          ]),
         }),
       },
     },
@@ -628,8 +669,8 @@ const SIGNING =
   "without `sig`. The server answers a bad signature with 401 `badsig`, and an envelope issued " +
   "outside its replay window with 400 `clockSkew`. A game's envelope names its game slug, and the " +
   "operator routes take envelopes from a key on the server's admin allowlist. The envelope is " +
-  "the JSON body, except on `POST /media`, which wraps the envelope beside the bytes, and on " +
-  "`POST /places/admin/atlas/upload`, which takes the envelope in a header. `POST /profiles` " +
+  "the JSON body, except on `POST /media` and `POST /appdata`, which wrap the envelope beside the " +
+  "bytes, and on `POST /places/admin/atlas/upload`, which takes the envelope in a header. `POST /profiles` " +
   "takes a profile doc, which the account signs itself.\n\n" +
   "Each signed route's request body fixes `op` to the op names the route takes and points " +
   "`params` at the schema the server parses them with. `POST /rooms/{id}/ops` lists its op names " +
@@ -671,6 +712,18 @@ export function serverOpenApiDocument(config: ServerConfig): OpenApiDocument {
 
 const PLACES_OFF: Refusals = { "404": "The places capability is off (`unknownRoute`)." };
 const MAILBOX_OFF: Refusals = { "404": "The mailbox capability is off (`unknownRoute`)." };
+const APP_DATA_OFF: Refusals = { "404": "The server keeps no app data (`unknownRoute`)." };
+/** What every app data route can answer, beyond what every signed route can. */
+const appDataDoc = (doc: SignedDoc): SignedDoc => ({
+  ...doc,
+  description: [optIn("BEACON_APPDATA"), doc.description].filter(Boolean).join(" "),
+  refusal: "AppDataRefusal",
+  refusals: {
+    "400": "The envelope's `host` is another server (`invalid`).",
+    ...APP_DATA_OFF,
+    ...doc.refusals,
+  },
+});
 const PLACE_DETAIL = okWith({ place: ref("PlaceDetail") });
 const NO_GAME: Refusals = { "403": "The envelope names no game (`gameNotAdmitted`)." };
 const GAME_NOT_ADMITTED: Refusals = {
@@ -718,6 +771,7 @@ function buildOpenApiDocument(
       { name: "reports", description: "Players report a player, room, item, media or scout" },
       { name: "mailbox", description: "Per-recipient notification drop (opt-in)" },
       { name: "media", description: "Content-addressed media store (opt-in)" },
+      { name: "appdata", description: "A game's private, encrypted saves for a player (opt-in)" },
       { name: "geocode", description: "Geohash to neighborhood, city, state and country (opt-in)" },
       { name: "places", description: "The server's place dataset by geohash cell (opt-in)" },
       {
@@ -1062,6 +1116,126 @@ function buildOpenApiDocument(
             `A \`MediaUpload\` whose \`env\` is a signed \`OpEnvelope\` carrying ${opNames("media")}.`,
           ),
         },
+      ),
+      ...signed(
+        "appdata/check",
+        appDataDoc({
+          tags: ["appdata"],
+          answersBlocked: true,
+          summary: "Describe the caller's saves in one game, without their bodies",
+          description:
+            "Answers with each save's signed header, where the server keeps the save and the " +
+            "limits. Answers a blocked account too.",
+          ok: { description: "the saves", schema: ref("AppDataCheckResult") },
+          refusals: { ...NO_GAME, ...REPLAYED },
+          readLimited: true,
+        }),
+      ),
+      ...signed(
+        "appdata/fetch",
+        appDataDoc({
+          tags: ["appdata"],
+          answersBlocked: true,
+          summary: "Download one of the caller's saves",
+          description: "Answers a blocked account too.",
+          ok: {
+            description:
+              "The save with its encrypted body, or neither when the server has no such save.",
+            schema: ref("AppDataFetchResult"),
+          },
+          refusals: { ...NO_GAME, ...REPLAYED },
+          readLimited: true,
+        }),
+      ),
+      ...signed(
+        "appdata",
+        appDataDoc({
+          tags: ["appdata"],
+          membersOnly: true,
+          summary: "Store a save, or the record that one was deleted",
+          description:
+            "The body is an `AppDataUpload`: the signed envelope in `env` and the base64 of the " +
+            "encrypted body in `data`, which a deletion leaves out. `ifHash` names the record the " +
+            "write replaces, so the same request sent again answers as the first did. A deletion " +
+            "is taken from a blocked account, from an account that is not a member and for any game.",
+          ok: { description: "the save as stored", schema: ref("AppDataPutResult") },
+          refusals: {
+            "400":
+              "The envelope's `host` is another server, or the header or the body does not verify " +
+              "(`invalid`).",
+            ...GAME_NOT_ADMITTED,
+            "404":
+              "The account has no profile on this server (`unknownProfile`), or the server keeps no " +
+              "app data (`unknownRoute`).",
+            "409":
+              "`ifHash` names another record than the server holds (`stale`). The refusal carries " +
+              "what the server holds.",
+            "413":
+              "The body is over the limit in `limit` (`tooLarge`), or the account's quota or the " +
+              "server's storage is full (`quotaExceeded`).",
+            "429":
+              "The save or the account went over its write limit, or too many new accounts came " +
+              "from one address (`rateLimited`). The refusal carries `retryAfter` in seconds.",
+          },
+          limited: true,
+        }),
+        {
+          requestBody: jsonBody(
+            {
+              allOf: [
+                ref("AppDataUpload"),
+                { type: "object", properties: { env: signedEnvelope("appdata") } },
+              ],
+            },
+            `An \`AppDataUpload\` whose \`env\` is a signed \`OpEnvelope\` carrying ${opNames("appdata")}.`,
+          ),
+        },
+      ),
+      ...signed(
+        "appdata/readers",
+        appDataDoc({
+          tags: ["appdata"],
+          membersOnly: true,
+          summary: "Store a newer list of the linked devices that can open a game's saves",
+          ok: {
+            description: "the version of the list the server now holds",
+            schema: ref("AppDataReadersResult"),
+          },
+          refusals: {
+            "400":
+              "The envelope's `host` is another server, or the account did not sign the list for " +
+              "this game (`invalid`).",
+            ...GAME_NOT_ADMITTED,
+            "404":
+              "The account has no profile on this server (`unknownProfile`), or the server keeps no " +
+              "app data (`unknownRoute`).",
+            "409": "The server holds a list that wins over this one, in `readers` (`stale`).",
+            "413": "The account has a list for too many games (`quotaExceeded`).",
+            "429": "Too many new accounts came from one address (`rateLimited`).",
+          },
+          limited: true,
+        }),
+      ),
+      ...signed(
+        "appdata/delete",
+        appDataDoc({
+          tags: ["appdata"],
+          answersBlocked: true,
+          idempotent: true,
+          summary: "Delete every save of the caller, in every game",
+          description:
+            "The server keeps the signed envelope as the record of the deletion. Answers a blocked " +
+            "account too.",
+          ok: {
+            description: "how many saves were deleted",
+            schema: ref("AppDataDeleteResult"),
+          },
+          refusals: {
+            ...NO_GAME,
+            "429": "Too many new accounts came from one address (`rateLimited`).",
+          },
+          limited: true,
+        }),
       ),
       "/media/{hash}": {
         get: {

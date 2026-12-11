@@ -13,9 +13,6 @@ import { writeLocked } from "./capability-http";
 /** Methods that change nothing here, so a locked server keeps answering them. */
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** A lock lasts minutes, not milliseconds; one minute is a sensible first wait for a retrying caller. */
-const RETRY_AFTER_SECONDS = 60;
-
 export const ALLOW_WHILE_LOCKED = "beacon:allowWhileLocked";
 
 /**
@@ -27,12 +24,9 @@ export const ALLOW_WHILE_LOCKED = "beacon:allowWhileLocked";
  */
 export const AllowWhileLocked = (): MethodDecorator => SetMetadata(ALLOW_WHILE_LOCKED, true);
 
-/** The slice of the Express request and response the guard reads and writes. */
+/** The slice of the Express request the guard reads. */
 interface LockedRequest {
   method?: string;
-}
-interface LockedResponse {
-  setHeader(name: string, value: string): void;
 }
 
 /**
@@ -67,7 +61,6 @@ export class WriteLockGuard implements CanActivate {
     if (READ_METHODS.has(http.getRequest<LockedRequest>().method ?? "")) return true;
     if (this.reflector.get<boolean>(ALLOW_WHILE_LOCKED, context.getHandler())) return true;
 
-    http.getResponse<LockedResponse>().setHeader("Retry-After", String(RETRY_AFTER_SECONDS));
     writeLocked();
   }
 }

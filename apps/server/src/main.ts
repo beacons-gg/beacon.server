@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
+import { MAX_APP_DATA_BYTES } from "@beaconsgg/protocol-types";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
@@ -41,8 +42,11 @@ async function bootstrap(): Promise<void> {
   // Sized from the media limit unconditionally: `mediaEnabled` is a runtime setting now, so deciding
   // the parser's size from its boot value would leave an operator who turns media on with a ceiling
   // that refuses every upload before MediaService can answer. `jsonBodyLimit` is shared with the
-  // clamp in settings/live-config.ts so the two cannot disagree about what fits.
-  app.useBodyParser("json", { limit: jsonBodyLimit(config.mediaMaxBytes) });
+  // clamp in settings/live-config.ts so the two cannot disagree about what fits. An app data upload
+  // carries its body the same way, so the largest one has to fit a server with small media too.
+  app.useBodyParser("json", {
+    limit: jsonBodyLimit(Math.max(config.mediaMaxBytes, MAX_APP_DATA_BYTES)),
+  });
 
   // The WS live/map channel is gated by the same allow-list as REST.
   app.useWebSocketAdapter(new OriginCheckedIoAdapter(app, corsOrigin, config.publicUrl));

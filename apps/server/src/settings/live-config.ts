@@ -72,14 +72,14 @@ const DERIVATIONS: { readonly [K in DerivedKey]: (c: ServerConfig) => ServerConf
  * called it got a value frozen at boot, which is why changing a policy knob needed a redeploy. The
  * view has the same shape and the same type, so nothing downstream changes, but:
  *
- * - the **42 runtime keys** are accessors over {@link SettingsService}, so a signed admin write is
+ * - the **47 runtime keys** are accessors over {@link SettingsService}, so a signed admin write is
  *   visible to the next read;
  * - the **derived keys** recompute from those, so turning the mailbox on reaches the signed
  *   descriptor the network reads and not merely the routes;
  * - the **deploy-time keys** are copied from the boot snapshot, because nothing can change them
  *   without a restart and a getter would imply otherwise.
  *
- * Built by walking the registry's lists rather than by naming 71 fields again, so the compile-time
+ * Built by walking the registry's lists rather than by naming every field again, so the compile-time
  * exhaustiveness that classification already carries is what makes this total. A field nobody
  * classified fails `typecheck` in `registry.ts` long before it could go missing here.
  *

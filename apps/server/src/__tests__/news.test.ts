@@ -26,7 +26,13 @@ import { MAX_RENDERED_BODIES, NewsService } from "../news/news.service";
 import type { PageRequest } from "../home/negotiate";
 import { ServerIdentity } from "../server-identity";
 import { memoryMedia, MemoryNewsStore, memoryNonces } from "./memory-stores";
-import { memoryBlobStore, rejectedWith, signedEnv, testSignedRequestGate } from "./test-helpers";
+import {
+  memoryBlobStore,
+  NO_LIMIT,
+  rejectedWith,
+  signedEnv,
+  testSignedRequestGate,
+} from "./test-helpers";
 import { testConfig } from "./test-config";
 
 /**
@@ -91,7 +97,7 @@ async function mediaWith(
     rateWindowMs: 60_000,
     writeLocked: false,
   };
-  return Object.assign(new MediaService(store, blob, cfg), { live: cfg });
+  return Object.assign(new MediaService(store, blob, cfg, NO_LIMIT), { live: cfg });
 }
 
 /** A news service with a recording live channel and ids that sort in the order they are minted. */

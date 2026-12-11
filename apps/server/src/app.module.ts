@@ -13,6 +13,10 @@ import { SenderBlocklist } from "./common/blocklist";
 import { MemberList } from "./common/member-list";
 import { AccessController } from "./access/access.controller";
 import { AccessAdminController } from "./access/access-admin.controller";
+import { APP_DATA_BUCKET, AppDataBodies, createAppDataBucket } from "./app-data/app-data-bodies";
+import { AppDataBudgets } from "./app-data/app-data-budgets";
+import { AppDataController } from "./app-data/app-data.controller";
+import { AppDataService, appDataConfigFrom } from "./app-data/app-data.service";
 import { DidBudgets } from "./common/did-budgets";
 import { NonceService } from "./common/nonce.service";
 import {
@@ -49,6 +53,7 @@ import { MailboxService, mailboxConfigFrom } from "./mailbox/mailbox.service";
 import { MediaController } from "./media/media.controller";
 import { type MediaBlobStore, MEDIA_BLOB, createMediaBlob } from "./media/media-blob";
 import { MediaService, mediaConfigFrom } from "./media/media.service";
+import { StorageLimit } from "./media/storage-limit";
 import { NewsAdminController } from "./news/news-admin.controller";
 import { NewsController } from "./news/news.controller";
 import { NewsService } from "./news/news.service";
@@ -78,6 +83,7 @@ import { withRunClient } from "./backup/backup-db";
 import { readRestoredIdentity, type RestoredIdentity } from "./stores/restored-identity";
 import type { DbConnections } from "./stores/store.factory";
 import type { AccessStore } from "./stores/access-store";
+import type { AppDataStore } from "./stores/app-data-store";
 import type { BlocklistStore } from "./stores/blocklist-store";
 import type { GeocodeCacheStore } from "./stores/geocode-cache-store";
 import type { MailboxStore } from "./stores/mailbox-store";
@@ -90,6 +96,7 @@ import type { ReportStore } from "./stores/report-store";
 import type { SettingsStore } from "./stores/settings-store";
 import {
   ACCESS_STORE,
+  APP_DATA_STORE,
   BACKUP_RUN_STORE,
   BLOCKLIST_STORE,
   DB_CONNECTIONS,
@@ -118,7 +125,7 @@ const RESTART_EXIT_CODE = 75;
  * shell modules: Rooms (place/resolve/op REST + the timer-wheel + the socket.io gateway), Scouts
  * (the relay), Profiles (the revocation registry write-through cache), Discovery (spatial query +
  * signed descriptor), and Health (liveness/readiness), plus the opt-in capability modules (Mailbox,
- * Media, Geocode, Places) and the signed, never-advertised **admin** surface (`BEACON_ADMINS`
+ * Media, App data, Geocode, Places) and the signed, never-advertised **admin** surface (`BEACON_ADMINS`
  * behind the shared AdminGate, `doc/spec/admin-api.md` §2). All game logic lives in `@beaconsgg/*`;
  * these are thin.
  */
@@ -132,6 +139,7 @@ const RESTART_EXIT_CODE = 75;
     AccessController,
     MailboxController,
     MediaController,
+    AppDataController,
     GeocodeController,
     PlacesController,
     PlacesAdminController,
@@ -175,7 +183,7 @@ const RESTART_EXIT_CODE = 75;
       useValue: process.env,
     },
     {
-      // Operator-editable runtime settings (0022_settings, `doc/spec/runtime-settings.md`): the 43
+      // Operator-editable runtime settings (0022_settings, `doc/spec/runtime-settings.md`): the 47
       // policy fields of ServerConfig live in the database so an operator changes them with a
       // signed admin op instead of a redeploy. The environment still supplies every default, and
       // the presence of an override row is what decides whether a later env change lands.
@@ -288,12 +296,61 @@ const RESTART_EXIT_CODE = 75;
       inject: [SERVER_CONFIG],
     },
     {
+      // The limit that media and cold app data share.
+      provide: StorageLimit,
+      useFactory: (cfg: ServerConfig, media: MediaStore, appData: AppDataStore): StorageLimit =>
+        new StorageLimit(cfg.mediaLimitBytes, media, appData),
+      inject: [SERVER_CONFIG, MEDIA_STORE, APP_DATA_STORE],
+    },
+    {
       // Media capability over the metadata store + blob backend (`doc/spec/mailbox-and-media.md`
       // §5).
       provide: MediaService,
-      useFactory: (store: MediaStore, blob: MediaBlobStore, cfg: ServerConfig): MediaService =>
-        new MediaService(store, blob, mediaConfigFrom(cfg)),
-      inject: [MEDIA_STORE, MEDIA_BLOB, SERVER_CONFIG],
+      useFactory: (
+        store: MediaStore,
+        blob: MediaBlobStore,
+        cfg: ServerConfig,
+        storage: StorageLimit,
+      ): MediaService => new MediaService(store, blob, mediaConfigFrom(cfg), storage),
+      inject: [MEDIA_STORE, MEDIA_BLOB, SERVER_CONFIG, StorageLimit],
+    },
+    {
+      // Where cold app data goes: the media bucket under a prefix of its own, or null without one
+      // (`doc/spec/app-data.md` §3).
+      provide: APP_DATA_BUCKET,
+      useFactory: (cfg: ServerConfig): MediaBlobStore | null => createAppDataBucket(cfg),
+      inject: [SERVER_CONFIG],
+    },
+    {
+      // App data: private game saves (0034_app_data, `doc/spec/app-data.md`). The backup service is
+      // asked whether files are being copied, so an object a backup still has to read stays.
+      provide: AppDataService,
+      useFactory: (
+        store: AppDataStore,
+        bucket: MediaBlobStore | null,
+        profiles: ProfilesService,
+        storage: StorageLimit,
+        backups: BackupService,
+        cfg: ServerConfig,
+      ): AppDataService =>
+        new AppDataService(appDataConfigFrom(cfg), {
+          store,
+          bodies: new AppDataBodies(store, bucket, {
+            now: () => Date.now(),
+            filesInUse: () => backups.running,
+          }),
+          budgets: new AppDataBudgets(),
+          profiles,
+          storage,
+        }),
+      inject: [
+        APP_DATA_STORE,
+        APP_DATA_BUCKET,
+        ProfilesService,
+        StorageLimit,
+        BackupService,
+        SERVER_CONFIG,
+      ],
     },
     {
       // The news feed (0031_news, `doc/spec/admin-api.md` §7): a write-through cache over its
@@ -364,6 +421,7 @@ const RESTART_EXIT_CODE = 75;
         profiles: ProfileStore,
         media: MediaStore,
         places: PlaceStore,
+        appData: AppDataStore,
         identity: ServerIdentity,
         cfg: ServerConfig,
         members: MemberList,
@@ -374,17 +432,20 @@ const RESTART_EXIT_CODE = 75;
           profiles,
           media,
           places,
+          appData,
           () => identity.descriptorFacts(),
           () => cfg.writeLocked,
           () => members.pendingCount(),
           () => reports.openCount(),
-          cfg.mediaLimitBytes,
+          // Both are deploy-time, so one read of them holds.
+          cfg,
         ),
       inject: [
         STORE,
         PROFILE_STORE,
         MEDIA_STORE,
         PLACE_STORE,
+        APP_DATA_STORE,
         ServerIdentity,
         SERVER_CONFIG,
         MemberList,
@@ -399,6 +460,7 @@ const RESTART_EXIT_CODE = 75;
         runs: BackupRunStore,
         connections: DbConnections,
         blobs: MediaBlobStore,
+        appDataBucket: MediaBlobStore | null,
         settings: SettingsService,
         identity: ServerIdentity,
         config: ServerConfig,
@@ -408,6 +470,7 @@ const RESTART_EXIT_CODE = 75;
         new BackupService(runs, {
           connections,
           blobs,
+          appDataBucket,
           settings,
           identity,
           config: {
@@ -427,6 +490,7 @@ const RESTART_EXIT_CODE = 75;
         BACKUP_RUN_STORE,
         DB_CONNECTIONS,
         MEDIA_BLOB,
+        APP_DATA_BUCKET,
         SettingsService,
         ServerIdentity,
         SERVER_CONFIG,

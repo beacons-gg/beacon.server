@@ -33,10 +33,13 @@ import { runMigrations } from "../migrations/runner";
 import { runtimeSettingsFrom } from "../settings/registry";
 import { SettingsService } from "../settings/settings.service";
 import { PgBackupRunStore } from "../stores/backup-run.pg.store";
+import type { AppDataRecord } from "../stores/app-data-store";
+import { PgAppDataStore } from "../stores/app-data.pg.store";
 import { PgNonceStore } from "../stores/nonce.pg.store";
 import { migrate, PgMigrationExecutor } from "../stores/pg.migrations";
 import { PgStore } from "../stores/pg.store";
 import { PgSettingsStore } from "../stores/settings.pg.store";
+import { objectId, saveRecord } from "./app-data-rows";
 import { FakeS3 } from "./fake-s3";
 import { memoryNonces } from "./memory-stores";
 import { testDatabaseUrl } from "./pg-twin";
@@ -86,6 +89,8 @@ describe("restore", () => {
   let clock: ReturnType<typeof makeClock>;
   let sourceBlobs: ReturnType<typeof memoryBlobStore>;
   let destBlobs: ReturnType<typeof memoryBlobStore>;
+  let sourceSaves: ReturnType<typeof memoryBlobStore>;
+  let destSaves: ReturnType<typeof memoryBlobStore>;
   let restarted: number;
   let statusAtRestart: Promise<string | undefined>;
   const services: BackupService[] = [];
@@ -118,6 +123,8 @@ describe("restore", () => {
     clock = makeClock("2026-11-08T12:00:00.000Z");
     sourceBlobs = memoryBlobStore();
     destBlobs = memoryBlobStore();
+    sourceSaves = memoryBlobStore();
+    destSaves = memoryBlobStore();
     restarted = 0;
     target = {
       endpoint,
@@ -152,6 +159,8 @@ describe("restore", () => {
     did?: string;
     limit?: number;
     blobs?: MediaBlobStore;
+    /** Null is a server with no bucket, which keeps cold saves in its database. */
+    saves?: MediaBlobStore | null;
     migrationsDir?: string;
     placeRunActive?: boolean | (() => boolean);
     socketTimeoutMs?: number;
@@ -166,6 +175,8 @@ describe("restore", () => {
     const svc = new BackupService(new PgBackupRunStore(pool), {
       connections: over.connections ?? pool,
       blobs: over.blobs ?? (pool === source ? sourceBlobs.blob : destBlobs.blob),
+      appDataBucket:
+        over.saves !== undefined ? over.saves : pool === source ? sourceSaves.blob : destSaves.blob,
       settings: over.settings ?? (await settingsOn(pool)),
       identity: {
         account: { did: over.did ?? ADMIN },
@@ -626,8 +637,8 @@ describe("restore", () => {
       const seen: string[] = [];
       await forEachFile(
         [
-          { hash: "a", size: Number.NaN, type: "x" },
-          { hash: "b", size: 10, type: "x" },
+          { id: "a", hash: "a", size: Number.NaN, type: "x" },
+          { id: "b", hash: "b", size: 10, type: "x" },
         ],
         new AbortController().signal,
         (row) => {
@@ -750,6 +761,226 @@ describe("restore", () => {
       expect(failed.status).toBe("failed");
       expect(await destRows("rooms")).toBe(1);
       expect(await new PgBackupRunStore(dest).get("01ARZ3NDEKTSV4RRFFQ69G5FAW")).toBeDefined();
+    });
+  });
+
+  describe("app data", () => {
+    const COLD = objectId("cold");
+    const hot = randomBytes(64);
+    const cold = randomBytes(5000);
+    const stores = (pool: Pool): PgAppDataStore => new PgAppDataStore(pool);
+
+    /** One hot save, one cold save in the bucket and one deletion record. */
+    async function plantSaves(): Promise<void> {
+      const store = stores(source);
+      await store.put(saveRecord(ADMIN, "main", hot), hot, 64);
+      sourceSaves.blobs.set(COLD, cold);
+      await store.put(saveRecord(ADMIN, "replays", cold, COLD), null, 64);
+      const gone = { ...saveRecord(ADMIN, "old", Buffer.alloc(0)), hash: null };
+      await store.put(gone, null, 64);
+    }
+    const destSavesHeld = async (): Promise<AppDataRecord[]> =>
+      (await stores(dest).read(ADMIN, "cards")).records;
+    const named = (records: AppDataRecord[]): string[] => records.map((r) => r.name);
+    const objectOf = (records: AppDataRecord[], name: string): string =>
+      records.find((r) => r.name === name)!.object!;
+
+    it("brings back every save and its body, with a new object for each", async () => {
+      await plantSaves();
+      const before = (await stores(source).read(ADMIN, "cards")).records;
+      await takeBackup();
+      const run = await restoreInto(await server(dest));
+
+      expect(run.status).toBe("done");
+      expect(run.stats).toMatchObject({ mediaTotal: 1, mediaDone: 1, mediaBytes: 5000 });
+      const held = await destSavesHeld();
+      const object = objectOf(held, "replays");
+      expect(object).not.toBe(COLD);
+      expect(held).toEqual(before.map((r) => (r.object === null ? r : { ...r, object })));
+      expect(await stores(dest).body(held.find((r) => r.name === "main")!)).toEqual(hot);
+      expect([...destSaves.blobs]).toEqual([[object, cold]]);
+      // Listed before the copy, and off the list again now that a save uses it.
+      expect(await destRows("app_data_garbage")).toBe(0);
+    });
+
+    it("shares no object with the server that made the backup, when both use one bucket", async () => {
+      await plantSaves();
+      await stores(source).reserve(objectId("garbage"), new Date(clock.now()).toISOString());
+      await takeBackup();
+      await restoreInto(await server(dest, { saves: sourceSaves.blob }));
+      const object = objectOf(await destSavesHeld(), "replays");
+      expect([...sourceSaves.blobs.keys()].sort()).toEqual([COLD, object].sort());
+      // Nor does it delete what the other server has still to delete, or may be writing now.
+      expect(await destRows("app_data_garbage")).toBe(0);
+    });
+
+    it("gives two saves with the same bytes an object each, on a second restore too", async () => {
+      await plantSaves();
+      const twin = objectId("twin");
+      sourceSaves.blobs.set(twin, cold);
+      await stores(source).put(saveRecord(ADMIN, "twin", cold, twin), null, 64);
+      await takeBackup();
+      const objects: string[][] = [];
+      for (let pass = 0; pass < 2; pass += 1) {
+        expect((await restoreInto(await server(dest))).status).toBe("done");
+        const held = await destSavesHeld();
+        objects.push([objectOf(held, "replays"), objectOf(held, "twin")].sort());
+        await (await settingsOn(dest)).set("writeLocked", true, ADMIN);
+      }
+      expect(new Set(objects[0]).size).toBe(2);
+      expect(objects[1]).toEqual(objects[0]);
+      expect([...destSaves.blobs.keys()].sort()).toEqual(objects[0]);
+    });
+
+    it("loads the cold bodies into the database of a server with no bucket", async () => {
+      await plantSaves();
+      const [second, object] = [randomBytes(6000), objectId("second")];
+      sourceSaves.blobs.set(object, second);
+      await stores(source).put(saveRecord(ADMIN, "second", second, object), null, 64);
+      await takeBackup();
+      const run = await restoreInto(await server(dest, { saves: null }));
+
+      expect(run.status).toBe("done");
+      expect(run.stats).toMatchObject({ mediaTotal: 2, mediaDone: 2, mediaBytes: 11_000 });
+      const held = await destSavesHeld();
+      expect(named(held)).toEqual(["main", "old", "replays", "second"]);
+      for (const [name, body] of [["replays", cold] as const, ["second", second] as const]) {
+        const record = held.find((r) => r.name === name)!;
+        expect(record).toMatchObject({ tier: "cold", object: null });
+        expect(await stores(dest).body(record)).toEqual(body);
+      }
+    });
+
+    it.each([
+      ["a bucket", (): MediaBlobStore | null => destSaves.blob],
+      ["no bucket", () => null],
+    ])("drops a save whose file the backup lost, on a server with %s", async (_what, saves) => {
+      await plantSaves();
+      await takeBackup();
+      s3.objects.delete(keyOf(`saves/co/${COLD}`));
+      const run = await restoreInto(await server(dest, { saves: saves() }));
+      expect(run.status).toBe("done");
+      expect(run.warnings?.join()).toMatch(/app data cold.*missing from this backup/);
+      expect(named(await destSavesHeld())).toEqual(["main", "old"]);
+    });
+
+    it("drops rows no server could have written, which would upset the space limits", async () => {
+      await plantSaves();
+      const store = stores(source);
+      const row = (name: string): AppDataRecord => saveRecord(ADMIN, name, hot);
+      await store.put({ ...row("negative"), size: -5_000_000 }, hot, 64);
+      await store.put({ ...row("wrong-size"), size: 1 }, hot, 64);
+      await store.put(row("wrong-body"), randomBytes(hot.length), 64);
+      await store.put(row("no-body"), null, 64);
+      await store.put({ ...row("path"), tier: "cold", object: "../../secret" }, null, 64);
+      const shared = objectId("shared");
+      sourceSaves.blobs.set(shared, hot);
+      for (const name of ["one", "two"]) {
+        await store.put(saveRecord(ADMIN, name, hot, shared), null, 64);
+      }
+      await store.put({ ...row("deleted"), hash: null, size: 7 }, null, 64);
+      await takeBackup();
+      const run = await restoreInto(await server(dest));
+      expect(run.status).toBe("done");
+      expect(named(await destSavesHeld())).toEqual(["main", "old", "replays"]);
+      expect(await destRows("app_data_bodies")).toBe(1);
+      const kept = objectOf(await destSavesHeld(), "replays");
+      const garbage = await stores(dest).garbage(10);
+      expect([kept, ...garbage]).toEqual(expect.arrayContaining([...destSaves.blobs.keys()]));
+    });
+
+    it("lists what this server's bucket held before, so that the hourly pass deletes it", async () => {
+      await plantSaves();
+      await takeBackup();
+      await restoreInto(await server(dest));
+      const first = objectOf(await destSavesHeld(), "replays");
+      // The server went on to replace the save, and is then restored to the same backup.
+      const [later, newer] = [objectId("later"), randomBytes(5000)];
+      destSaves.blobs.set(later, newer);
+      await stores(dest).put(saveRecord(ADMIN, "replays", newer, later), null, 64);
+      await (await settingsOn(dest)).set("writeLocked", true, ADMIN);
+      clock.advanceSeconds(60);
+      const run = await restoreInto(await server(dest));
+      expect(run.stats).toMatchObject({ mediaDone: 1 });
+      const object = objectOf(await destSavesHeld(), "replays");
+      expect([first, later]).not.toContain(object);
+      expect((await stores(dest).garbage(10)).sort()).toEqual([first, later].sort());
+    });
+
+    it("lists the files it copied when the load fails, and none that a live save uses", async () => {
+      await plantSaves();
+      await takeBackup();
+      await restoreInto(await server(dest));
+      const live = await destSavesHeld();
+      const extra = objectId("extra");
+      const body = randomBytes(700);
+      s3.objects.clear();
+      sourceSaves.blobs.set(extra, body);
+      await stores(source).put(saveRecord(ADMIN, "extra", body, extra), null, 64);
+      await takeBackup();
+      rewriteManifest((m) => ({
+        ...m,
+        tables: m.tables.map((t) => (t.name === "app_data_saves" ? { ...t, rows: 99 } : t)),
+      }));
+      await (await settingsOn(dest)).set("writeLocked", true, ADMIN);
+      const run = await restoreInto(await server(dest));
+      expect(run.status).toBe("failed");
+      expect(run.stats).toMatchObject({ mediaSkipped: 1, mediaDone: 2 });
+
+      expect(await destSavesHeld()).toEqual(live);
+      const garbage = await stores(dest).garbage(10);
+      expect(garbage).toHaveLength(1);
+      expect([...destSaves.blobs.keys()].sort()).toEqual(
+        [...garbage, objectOf(live, "replays")].sort(),
+      );
+    });
+
+    it("takes up the files a failed restore copied", async () => {
+      await plantSaves();
+      await takeBackup();
+      const manifest = s3.objects.get(keyOf("manifest.json"))!;
+      rewriteManifest((m) => ({
+        ...m,
+        tables: m.tables.map((t) => (t.name === "app_data_saves" ? { ...t, rows: 99 } : t)),
+      }));
+      expect((await restoreInto(await server(dest))).status).toBe("failed");
+      const copied = [...destSaves.blobs.keys()];
+      s3.objects.set(keyOf("manifest.json"), manifest);
+      const run = await restoreInto(await server(dest));
+      expect(run).toMatchObject({ status: "done", stats: { mediaSkipped: 1 } });
+      expect([objectOf(await destSavesHeld(), "replays")]).toEqual(copied);
+      expect(await destRows("app_data_garbage")).toBe(0);
+    });
+
+    it("counts the files toward the storage limit, by the manifest and by the rows", async () => {
+      await plantSaves();
+      await plantFile(source, randomBytes(1000));
+      await takeBackup();
+      const tooSmall = await server(dest, { limit: 5999 });
+      expect((await tooSmall.inspectRestore(target)).refusal).toMatch(
+        /6000 bytes of media and app data.*a move needs that much room/,
+      );
+      rewriteManifest((m) => ({ ...m, appData: { count: 1, bytes: 1, missing: 0 } }));
+      const run = await restoreInto(tooSmall);
+      expect(run.status).toBe("failed");
+      expect(run.error).toMatch(/files come to 6000 bytes/);
+      expect((await restoreInto(await server(dest, { limit: 6000 }))).status).toBe("done");
+    });
+
+    it("restores a backup from before app data", async () => {
+      await seedRow(source, "room-1@restore.test");
+      await takeBackup();
+      rewriteManifest(({ appData: _, ...m }) => ({
+        ...m,
+        tables: m.tables.filter((t) => !t.name.startsWith("app_data_")),
+      }));
+      expect((await restoreInto(await server(dest))).status).toBe("done");
+    });
+
+    it("counts saves as player data, so a server that has some is not replaced", async () => {
+      await takeBackup();
+      await stores(dest).put(saveRecord(ADMIN, "main", hot), hot, 64);
+      expect((await (await server(dest)).inspectRestore(target)).refusal).toMatch(/player data/);
     });
   });
 
@@ -1142,6 +1373,7 @@ describe("restore", () => {
       const fenced = new BackupService(new PgBackupRunStore(dest), {
         connections: dest,
         blobs: destBlobs.blob,
+        appDataBucket: destSaves.blob,
         settings: await settingsOn(dest),
         identity: { account: { did: ADMIN }, recoveryPhrase: () => Promise.resolve(undefined) },
         config: { host: HOST, version: "1.2.3" },
@@ -1271,6 +1503,7 @@ describe("restore", () => {
       const holder = new BackupService(new PgBackupRunStore(dest), {
         connections: dest,
         blobs: destBlobs.blob,
+        appDataBucket: destSaves.blob,
         settings: await settingsOn(dest),
         identity: { account: { did: ADMIN }, recoveryPhrase: () => Promise.resolve(undefined) },
         config: { host: HOST, version: "1.2.3" },

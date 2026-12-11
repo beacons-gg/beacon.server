@@ -34,6 +34,7 @@ export class UnderstandsFilter extends BaseExceptionFilter {
   override catch(exception: unknown, host: ArgumentsHost): void {
     if (host.getType() !== "http") return super.catch(exception, host);
     const answer = frameworkRefusal(exception) ?? exception;
+    if (answer instanceof HttpException) sendRetryAfter(answer, host);
     super.catch(answer instanceof HttpException ? shaped(answer, host) : answer, host);
   }
 }
@@ -75,6 +76,16 @@ function frameworkRefusal(exception: unknown): HttpException | undefined {
   const error = FRAMEWORK_CODES[status];
   if (error === undefined) return undefined;
   return refusal(status, error, typeof message === "string" ? message : undefined);
+}
+
+/** Send a refusal's `retryAfter`, in seconds, as the `Retry-After` header too. */
+function sendRetryAfter(exception: HttpException, host: ArgumentsHost): void {
+  const { retryAfter } = exception.getResponse() as { retryAfter?: unknown };
+  if (typeof retryAfter !== "number") return;
+  host
+    .switchToHttp()
+    .getResponse<{ setHeader(name: string, value: string): void }>()
+    .setHeader("Retry-After", String(retryAfter));
 }
 
 /** The code of a refusal body (`{ ok: false, error }`), or `undefined` for any other body. */

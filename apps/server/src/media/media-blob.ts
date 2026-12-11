@@ -47,7 +47,7 @@ export interface MediaBlobStore {
    */
   list(signal?: AbortSignal): AsyncIterable<{ hash: string; size: number }>;
   /** Delete the bytes (admin moderation — `doc/spec/admin-api.md` §3). Idempotent: missing is a no-op. */
-  delete(hash: string): Promise<void>;
+  delete(hash: string, signal?: AbortSignal): Promise<void>;
   close?(): void | Promise<void>;
 }
 
@@ -157,6 +157,8 @@ export interface S3BlobOptions {
   secretAccessKey: string;
   forcePathStyle: boolean;
   prefix: string;
+  /** The `Cache-Control` each object is stored with; {@link MEDIA_CACHE_CONTROL} when absent. */
+  cacheControl?: string;
   /** Public CDN base; set ⇒ `locate` redirects here instead of streaming through the app. */
   /**
    * `?: string | undefined` rather than `?: string`, because this one is **read per request**: it is
@@ -210,7 +212,7 @@ export class S3MediaBlobStore implements MediaBlobStore {
         Key: blobKey(hash, this.prefix),
         Body: bytes,
         ContentType: contentType,
-        CacheControl: MEDIA_CACHE_CONTROL,
+        CacheControl: this.opts.cacheControl ?? MEDIA_CACHE_CONTROL,
       }),
       signal ? { abortSignal: signal } : {},
     );
@@ -263,10 +265,11 @@ export class S3MediaBlobStore implements MediaBlobStore {
     } while (token !== undefined);
   }
 
-  async delete(hash: string): Promise<void> {
+  async delete(hash: string, signal?: AbortSignal): Promise<void> {
     // S3 DeleteObject is idempotent (204 for a missing key) — no existence check needed.
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: blobKey(hash, this.prefix) }),
+      signal ? { abortSignal: signal } : {},
     );
   }
 
@@ -278,7 +281,16 @@ export class S3MediaBlobStore implements MediaBlobStore {
 /** Build the blob backend from config (mirrors the store factory's one-switch selection). */
 export function createMediaBlob(config: ServerConfig): MediaBlobStore {
   if (config.mediaBackend !== "s3") return new FsMediaBlobStore(config.mediaDir);
+  // `Object.assign` onto a live view, not a spread: everything else here is deploy-time and copying
+  // it is right, but `mediaCdnUrl` is operator-editable and a spread would read the accessor once and
+  // pin the redirect target to whatever it was at boot.
+  return new S3MediaBlobStore(
+    Object.assign(liveView(config, { cdnUrl: "mediaCdnUrl" }), s3Options(config)),
+  );
+}
 
+/** How to reach the configured bucket, or a refusal to start naming what is missing. */
+export function s3Options(config: ServerConfig): Omit<S3BlobOptions, "cdnUrl"> {
   const { mediaS3Bucket, mediaS3AccessKeyId, mediaS3SecretAccessKey } = config;
   if (!mediaS3Bucket || !mediaS3AccessKeyId || !mediaS3SecretAccessKey) {
     throw new Error(
@@ -286,18 +298,13 @@ export function createMediaBlob(config: ServerConfig): MediaBlobStore {
         "BEACON_MEDIA_S3_SECRET_ACCESS_KEY (mailbox-and-media.md §5.4).",
     );
   }
-  // `Object.assign` onto a live view, not a spread: everything else here is deploy-time and copying
-  // it is right, but `mediaCdnUrl` is operator-editable and a spread would read the accessor once and
-  // pin the redirect target to whatever it was at boot.
-  return new S3MediaBlobStore(
-    Object.assign(liveView(config, { cdnUrl: "mediaCdnUrl" }), {
-      region: config.mediaS3Region,
-      bucket: mediaS3Bucket,
-      accessKeyId: mediaS3AccessKeyId,
-      secretAccessKey: mediaS3SecretAccessKey,
-      forcePathStyle: config.mediaS3ForcePathStyle,
-      prefix: config.mediaS3Prefix,
-      ...(config.mediaS3Endpoint ? { endpoint: config.mediaS3Endpoint } : {}),
-    }),
-  );
+  return {
+    region: config.mediaS3Region,
+    bucket: mediaS3Bucket,
+    accessKeyId: mediaS3AccessKeyId,
+    secretAccessKey: mediaS3SecretAccessKey,
+    forcePathStyle: config.mediaS3ForcePathStyle,
+    prefix: config.mediaS3Prefix,
+    ...(config.mediaS3Endpoint ? { endpoint: config.mediaS3Endpoint } : {}),
+  };
 }

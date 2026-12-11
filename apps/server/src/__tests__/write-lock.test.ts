@@ -25,9 +25,16 @@ import { RoomsService } from "../rooms/rooms.service";
 import { SettingsService } from "../settings/settings.service";
 import type { ServerIdentity } from "../server-identity";
 import { createStores, type StoreBundle } from "../stores/store.factory";
-import { memoryBlobStore, testBlocklist, testGameGate, testMemberList } from "./test-helpers";
+import {
+  memoryBlobStore,
+  NO_LIMIT,
+  testBlocklist,
+  testGameGate,
+  testMemberList,
+} from "./test-helpers";
 import {
   MemoryAccessStore,
+  MemoryAppDataStore,
   MemoryNewsStore,
   MemoryReportStore,
   MemoryBlocklistStore,
@@ -104,6 +111,7 @@ function storeBundle(store: InMemoryStore, settings: MemorySettingsStore): Store
     access: new MemoryAccessStore(),
     news: new MemoryNewsStore(),
     reports: new MemoryReportStore(),
+    appData: new MemoryAppDataStore(),
     backupRuns: new MemoryBackupRunStore(),
     // Only boot's read of the restored identity comes here: a server that was never restored.
     connections: {
@@ -454,7 +462,7 @@ describe("reads still answer and write nothing while locked", () => {
       locate: () => Promise.resolve({ kind: "redirect", url: "https://cdn.example/h1" }),
     };
     const cfg = { ...MEDIA, writeLocked: true };
-    const service = new MediaService(store, blob, cfg);
+    const service = new MediaService(store, blob, cfg, NO_LIMIT);
 
     expect(await service.get("h1")).toMatchObject({ type: "image/webp" });
     expect(touch).not.toHaveBeenCalled();

@@ -6,6 +6,8 @@ import type { BackupRunStore } from "./backup-run-store";
 import { PgBackupRunStore } from "./backup-run.pg.store";
 import type { AccessStore } from "./access-store";
 import { PgAccessStore } from "./access.pg.store";
+import type { AppDataStore } from "./app-data-store";
+import { PgAppDataStore } from "./app-data.pg.store";
 import type { BlocklistStore } from "./blocklist-store";
 import { PgBlocklistStore } from "./blocklist.pg.store";
 import type { GeocodeCacheStore } from "./geocode-cache-store";
@@ -55,6 +57,8 @@ export interface StoreBundle {
   news: NewsStore;
   /** The reports players file for the operator (`0032_reports`). */
   reports: ReportStore;
+  /** Players' private game saves (`0034_app_data`). */
+  appData: AppDataStore;
   settings: SettingsStore;
   /** The job log for backup and restore runs (`0026_backup_runs`). */
   backupRuns: BackupRunStore;
@@ -85,8 +89,8 @@ function stopOnLostLock(reason: Error): never {
 
 /**
  * Build the custody stores from config (room, profile, mailbox, media, nonce, geocode cache, the
- * places dataset, the blocklist, the member list, the news feed, the player reports and the
- * settings table) on the Postgres at `BEACON_DATABASE_URL`, which `loadConfig` has already refused
+ * places dataset, the blocklist, the member list, the news feed, the player reports, the app data
+ * and the settings table) on the Postgres at `BEACON_DATABASE_URL`, which `loadConfig` has already refused
  * to start without.
  *
  * It first waits for the database to accept a connection (`db-ready.ts`), for a Postgres that is
@@ -146,6 +150,7 @@ export async function createStores(
       access: new PgAccessStore(pool),
       news: new PgNewsStore(pool),
       reports: new PgReportStore(pool),
+      appData: new PgAppDataStore(pool),
       settings: new PgSettingsStore(pool),
       backupRuns: new PgBackupRunStore(pool),
       connections: pool,

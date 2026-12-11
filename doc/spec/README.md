@@ -9,6 +9,7 @@ missing from a spec belongs to a section that was removed.
 | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [Room operation](room-operation.md)       | the signed op envelope, consistency, custody transfer, the policy engine and the live channel |
 | [Mailbox and media](mailbox-and-media.md) | the per-account mailbox and the content-addressed media store                                 |
+| [App data](app-data.md)                   | a game's private saves for each player: storage, limits, expiry and backups                   |
 | [Places](places.md)                       | the owned place dataset: its data model, merge, read API, imports and curation                |
 | [Place proposals](place-proposals.md)     | player-submitted places, operator review and the contributor's license grant                  |
 | [Location lookups](location-lookups.md)   | reverse geocoding and the server's outbound HTTP rules                                        |

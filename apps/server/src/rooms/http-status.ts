@@ -24,6 +24,7 @@ export function statusForError(error: ErrorCode): number {
     case "unknownProposal":
     case "unknownRun":
     case "noAbout":
+    case "unknownProfile":
       return 404; // the routes' own 404s, which no room op answers with
     case "phase":
     case "full":
@@ -32,6 +33,9 @@ export function statusForError(error: ErrorCode): number {
     case "locked":
     case "stale":
       return 409; // conflict with current shared state
+    case "tooLarge":
+    case "quotaExceeded":
+      return 413; // the mailbox, media and app data routes' own
     case "rateLimited":
       return 429;
     case "invalid":

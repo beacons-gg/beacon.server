@@ -26,9 +26,11 @@ import {
   rejectedWith,
   statusOf,
   testSignedRequestGate,
+  NO_LIMIT,
 } from "./test-helpers";
 import { testConfig } from "./test-config";
 import {
+  MemoryAppDataStore,
   MemoryBlocklistStore,
   memoryMedia,
   MemoryNewsStore,
@@ -75,7 +77,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
 
   // A real MediaService over an in-memory blob map, so media.remove is exercised end-to-end.
   const { blob, blobs } = memoryBlobStore();
-  const mediaService = new MediaService(media, blob, MEDIA_CFG);
+  const mediaService = new MediaService(media, blob, MEDIA_CFG, NO_LIMIT);
   // A real news feed over the same media: it guards every media removal, so the refusal of an image
   // a post shows is real too.
   const news = new NewsService(new MemoryNewsStore(), mediaService);
@@ -102,6 +104,7 @@ function setup(admins: string[], revokedDevices: string[] = []) {
       profiles,
       media,
       places,
+      new MemoryAppDataStore(),
       () => FACTS,
       () => false,
       () => 0,
@@ -278,6 +281,9 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       mediaUnreviewed: 2,
       accessPending: 0,
       reportsOpen: 2,
+      appDataSaves: 0,
+      appDataHotBytes: 0,
+      appDataColdBytes: 0,
     });
   });
 
@@ -288,25 +294,30 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       profiles,
       media,
       places,
+      new MemoryAppDataStore(),
       () => FACTS,
       () => false,
       () => 0,
       () => Promise.resolve(0),
-      500_000_000,
+      { mediaLimitBytes: 500_000_000, appDataHotLimitBytes: 50_000_000 },
     );
     const status = await limited.status();
-    expect(adminStatusSchema.parse(status).counts.mediaLimitBytes).toBe(500_000_000);
+    const { counts } = adminStatusSchema.parse(status);
+    expect(counts.mediaLimitBytes).toBe(500_000_000);
+    expect(counts.appDataHotLimitBytes).toBe(50_000_000);
     const unlimited = await new AdminService(
       rooms,
       profiles,
       media,
       places,
+      new MemoryAppDataStore(),
       () => FACTS,
       () => false,
       () => 0,
       () => Promise.resolve(0),
     ).status();
     expect("mediaLimitBytes" in unlimited.counts).toBe(false);
+    expect("appDataHotLimitBytes" in unlimited.counts).toBe(false);
   });
 
   it("admin.status reports the lock as it stands now, not as it stood at boot", async () => {
@@ -317,6 +328,7 @@ describe("AdminController — the server-wide admin surface (`doc/spec/admin-api
       profiles,
       media,
       places,
+      new MemoryAppDataStore(),
       () => FACTS,
       () => locked,
       () => 0,

@@ -107,6 +107,10 @@ and `GET /places`. The admin routes add what those don't show.
     mediaObjects, mediaBytes,
     mediaLimitBytes,           // the store's limit, when one is set
     mediaUnreviewed,           // media objects no admin has reviewed
+    appDataSaves,              // saves of every player, deletion records left out
+    appDataHotBytes,           // the bytes of every hot save
+    appDataColdBytes,          // the bytes of every cold save, which count toward mediaLimitBytes
+    appDataHotLimitBytes,      // the limit for hot saves, when one is set
     accessPending,             // requests to join no admin has answered (§6)
     reportsOpen,               // player reports no admin has resolved (§8)
   },

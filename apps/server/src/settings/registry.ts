@@ -22,13 +22,14 @@ import {
   gameSlugSchema,
   geohashCellSchema,
   httpUrlSchema,
+  MAX_APP_DATA_BYTES,
   MAX_MAILBOX_BODY,
   serverAccessLevelSchema,
   serverDescriptorSchema,
 } from "@beaconsgg/protocol-types";
 import { z } from "zod";
 import { MAX_QUERY_CELLS } from "../common/query";
-import { MAX_ABOUT_LENGTH, type ServerConfig } from "../config";
+import { MAX_ABOUT_LENGTH, MAX_APP_DATA_RETENTION_DAYS, type ServerConfig } from "../config";
 import { GEOCODE_PROVIDERS } from "../geocode/geocode-provider";
 
 /** Operator policy: stored, seeded from env, editable at runtime (§3.2). */
@@ -49,6 +50,7 @@ export const RUNTIME_SETTING_KEYS = [
   // Capability toggles — which surfaces answer at all.
   "mailboxEnabled",
   "mediaEnabled",
+  "appDataEnabled",
   "geocodeEnabled",
   "placesEnabled",
   "placesContributionsEnabled",
@@ -60,6 +62,10 @@ export const RUNTIME_SETTING_KEYS = [
   "mailboxSendWindowMs",
   // Player reports: how long a resolved one is kept.
   "reportRetentionSeconds",
+  // App data: how much a player may keep, and for how long.
+  "appDataMaxBytes",
+  "appDataAccountBytes",
+  "appDataRetentionDays",
   // Media budgets.
   "mediaMaxBytes",
   "mediaTypes",
@@ -132,8 +138,9 @@ export const DEPLOY_TIME_KEYS = [
   "mediaS3SecretAccessKey",
   "mediaS3ForcePathStyle",
   "mediaS3Prefix",
-  // The hoster's ceiling: an admin op raising it would defeat it.
+  // The hoster's ceilings: an admin op raising one would defeat it.
   "mediaLimitBytes",
+  "appDataHotLimitBytes",
   "restoreDatabaseLimitBytes",
   // The hoster's fence around a backup's destination: an admin op opening it would defeat it.
   "backupPrivateEndpoints",
@@ -219,6 +226,7 @@ export const DEPLOY_TIME_FIELDS: {
   mediaS3ForcePathStyle: { env: "BEACON_MEDIA_S3_FORCE_PATH_STYLE", secret: false },
   mediaS3Prefix: { env: "BEACON_MEDIA_S3_PREFIX", secret: false },
   mediaLimitBytes: { env: "BEACON_MEDIA_LIMIT_BYTES", secret: false },
+  appDataHotLimitBytes: { env: "BEACON_APPDATA_HOT_LIMIT_BYTES", secret: false },
   restoreDatabaseLimitBytes: { env: "BEACON_RESTORE_DATABASE_LIMIT_BYTES", secret: false },
   backupPrivateEndpoints: { env: "BEACON_BACKUP_PRIVATE_ENDPOINTS", secret: false },
   atlasStagingDir: { env: "BEACON_ATLAS_STAGING_DIR", secret: false },
@@ -363,6 +371,10 @@ export const SETTING_SPECS: { readonly [K in RuntimeSettingKey]: SettingSpec<Run
       schema: z.boolean(),
       env: "BEACON_MEDIA",
     },
+    appDataEnabled: {
+      schema: z.boolean(),
+      env: "BEACON_APPDATA",
+    },
     geocodeEnabled: {
       schema: z.boolean(),
       env: "BEACON_GEOCODE",
@@ -399,6 +411,21 @@ export const SETTING_SPECS: { readonly [K in RuntimeSettingKey]: SettingSpec<Run
     reportRetentionSeconds: {
       schema: positiveInt,
       env: "BEACON_REPORT_RETENTION",
+    },
+    appDataMaxBytes: {
+      // Capped at the wire's own limit, as `loadConfig` caps the variable. `main.ts` sizes the JSON
+      // body parser for that cap whatever this says, so raising it at runtime takes effect.
+      schema: positiveInt.max(MAX_APP_DATA_BYTES),
+      env: "BEACON_APPDATA_MAX_BYTES",
+    },
+    appDataAccountBytes: {
+      schema: positiveInt,
+      env: "BEACON_APPDATA_ACCOUNT_BYTES",
+    },
+    appDataRetentionDays: {
+      // 0 keeps every save.
+      schema: z.number().int().min(0).max(MAX_APP_DATA_RETENTION_DAYS),
+      env: "BEACON_APPDATA_RETENTION_DAYS",
     },
     mediaMaxBytes: {
       // Asymmetric: `main.ts` sizes the JSON body parser from this at boot (`mediaMaxBytes * 1.4 +

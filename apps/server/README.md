@@ -5,11 +5,12 @@ server referees consistency and keeps custody of shared state. The server verifi
 signatures and never judges a gameplay claim. The NestJS layer stays thin, because every gameplay
 decision lives in `@beaconsgg/policy-engine` and `@beaconsgg/server-runtime`.
 
-Four optional, **generic** capabilities sit on top. An operator turns each on separately, and the
+Five optional, **generic** capabilities sit on top. An operator turns each on separately, and the
 signed descriptor advertises the ones that are on:
 
 - a **mailbox** per recipient ([spec](../../doc/spec/mailbox-and-media.md));
 - a content-addressed **media** store (same spec);
+- **app data**, a game's private saves for each player ([spec](../../doc/spec/app-data.md));
 - a cached reverse-**geocode** lookup ([spec](../../doc/spec/location-lookups.md));
 - **places**, the server's own curated place dataset ([spec](../../doc/spec/places.md)).
 
@@ -37,6 +38,7 @@ guide](../../doc/deploy.md) covers the container and the signing key, with backu
 | `mailbox/`                 | the mailbox capability                                                            |
 | `media/`                   | the media capability and its blob backends                                        |
 | `geocode/`                 | the geocode capability                                                            |
+| `app-data/`                | the app data capability: the saves, their tiers and their limits                  |
 | `places/`                  | the places capability, its admin routes and the import runner                     |
 | `admin/`                   | the server-wide admin routes                                                      |
 | `backup/`                  | the backup and restore jobs                                                       |
@@ -109,6 +111,11 @@ game gets a `game:<slug>`. Each room op that this build accepts beyond the basel
   `GET /media/:hash` is public and cached as immutable. The route **streams** the bytes or
   **redirects** to a CDN with `302`. `media-blob.ts` holds the two backends: `FsMediaBlobStore` for
   development and `S3MediaBlobStore` for R2, DigitalOcean Spaces or AWS.
+- **App data** (`BEACON_APPDATA`): `POST /appdata` stores a save that the player's device encrypted.
+  `POST /appdata/check` reads the versions without the bodies, and `POST /appdata/fetch` reads one
+  save. `app-data.service.ts` decides each request. `app-data-tiers.ts` moves saves between the
+  database and the bucket and runs the hourly pass. `app-data-bodies.ts` holds the bodies, and
+  `app-data-budgets.ts` holds the write limits.
 - **Geocode** (`BEACON_GEOCODE`): `GET /geocode?geohash=` turns a geohash into a coarse city, state
   and country label. A provider (Nominatim by default) answers through a durable cache, which keys
   on a coarsened cell and caches misses with a TTL sweep. An upstream failure answers `503` and
@@ -147,8 +154,8 @@ The server-wide **admin routes** ([spec](../../doc/spec/admin-api.md)) are gated
 - The **reports** ops read the reports players filed with a snapshot of each target. They also
   resolve every open report on a target at once. `admin.status` counts the open ones as
   `reportsOpen`.
-- The **settings** ops return the whole configuration in one read: the 43 editable settings with
-  where each value comes from, and the 28 deploy-time settings read-only beside them. Each setting
+- The **settings** ops return the whole configuration in one read: the 47 editable settings with
+  where each value comes from, and the 38 deploy-time settings read-only beside them. Each setting
   names the variable behind it. A set takes several keys at once, because some settings constrain
   each other ([runtime settings spec](../../doc/spec/runtime-settings.md)).
 
@@ -209,8 +216,9 @@ name its game, and `BEACON_GAMES` says which games this server takes.
 
 `settings/` holds the runtime settings ([spec](../../doc/spec/runtime-settings.md)):
 
-- `registry.ts` classifies **every** `ServerConfig` field. The server stores 43 runtime fields. 28 deploy-time fields come from the environment only. Two derived fields are stored nowhere. Each runtime key
-  has a zod schema. The registry covers `keyof ServerConfig` **at compile time**. A new field that
+- `registry.ts` classifies **every** `ServerConfig` field. The server stores 47 runtime fields. 38
+  deploy-time fields come from the environment only. One derived field is stored nowhere. Each
+  runtime key has a zod schema. The registry covers `keyof ServerConfig` **at compile time**. A new field that
   isn't classified fails `typecheck` instead of becoming uneditable without notice.
 - `settings.service.ts` keeps the durable store and a synchronous cache in memory, because reads are
   on the request path. The environment supplies every default. The **presence of a row** decides
@@ -220,9 +228,9 @@ name its game, and `BEACON_GAMES` says which games this server takes.
   `loadConfig` couldn't produce.
 - `live-config.ts` holds `createLiveConfig(boot, settings)`, the **live `ServerConfig`** that every
   consumer injects as `SERVER_CONFIG`. The live config has the same shape and type as
-  `loadConfig()`. The 43 runtime fields read the settings cache, and `capabilities` recomputes from
+  `loadConfig()`. The 47 runtime fields read the settings cache, and `capabilities` recomputes from
   them. The deploy-time fields come from the boot snapshot. `liveView(src, { to: "from" })` builds
-  the readers for the nine config slices and the three rate limiters per DID. So the rule that
+  the readers for the ten config slices and the three rate limiters per DID. So the rule that
   nothing copies a value holds at compile time. An operator's change then reaches the request path
   and the signed descriptor with no redeploy.
 - `settings-report.ts` builds the view the admin ops answer with. The view lists every field and
@@ -241,6 +249,8 @@ name its game, and `BEACON_GAMES` says which games this server takes.
 - `profile-store.ts` and `profile.pg.store.ts` hold the durable revocation registry.
 - The mailbox, media, nonce and geocode stores keep the mailbox messages and the media metadata.
   They also keep the durable **replay nonce** log and the geocode label cache.
+- `app-data-store.ts` and `app-data.pg.store.ts` hold the players' saves in five tables. The bodies
+  have a table of their own, so a version check never reads one.
 - `place-store.ts` and `place.pg.store.ts` hold the **places dataset** in five tables. `places` and
   `place_sources` hold the places and their sources, and `place_cells` is the geohash index.
   `place_snapshots` holds the runs, and `place_conflicts` is the conflict queue. `commitPlace` is
@@ -294,6 +304,11 @@ client.
 | `POST` | `/mailbox/ack`                            | **Mailbox:** delete delivered messages by id                                      |
 | `POST` | `/media`                                  | **Media:** upload by content address and get `{ id: "<hash>@host" }`              |
 | `GET`  | `/media/:hash`                            | **Media:** fetch by content address, streamed or redirected to a CDN              |
+| `POST` | `/appdata`                                | **App data:** store an encrypted save, or the record that one was deleted         |
+| `POST` | `/appdata/check`                          | **App data:** the versions of **your own** saves in one game, without the bodies  |
+| `POST` | `/appdata/fetch`                          | **App data:** one of **your own** saves with its body                             |
+| `POST` | `/appdata/readers`                        | **App data:** store the list of linked devices that can open a game's saves       |
+| `POST` | `/appdata/delete`                         | **App data:** delete **your own** saves in every game                             |
 | `GET`  | `/geocode?geohash=…`                      | **Geocode:** a city, state and country label for a geohash                        |
 | `GET`  | `/places?cells=…&categories=…`            | **Places:** summaries from the dataset in the queried cells                       |
 | `GET`  | `/places/:unique`                         | **Places:** one place with its GeoJSON geometry and provenance                    |
@@ -379,7 +394,7 @@ client's right response to each differs:
 - `gameNotAdmitted` means this server refuses the actor's **game**.
 - `gameNotAccepted` means this room doesn't open this op to the actor's game.
 
-The capability routes (`/mailbox`, `/media`, `/geocode` and `/places`) **answer `404` when the
+The capability routes (`/mailbox`, `/media`, `/appdata`, `/geocode` and `/places`) **answer `404` when the
 capability is off**. They add their own statuses:
 
 | Status | Meaning                                                                                      |
@@ -387,7 +402,9 @@ capability is off**. They add their own statuses:
 | `401`  | a bad signature                                                                              |
 | `403`  | a blocked sender or a DID **not on the operator list**, or a game write that fails admission |
 | `404`  | a missing thing: `unknownPlace`, `unknownMedia`, `unknownProposal` or `unknownRun`           |
+| `404`  | `unknownProfile` from a save by an account with no profile here                              |
 | `409`  | a replayed read nonce, or `tooManyPending` when a contributor's proposal queue is full       |
+| `409`  | `stale` from a save that replaces another record than the server holds                       |
 | `413`  | a body that is too large or over quota                                                       |
 | `415`  | a media type that isn't allowed                                                              |
 | `422`  | media that carries EXIF or GPS metadata                                                      |
@@ -397,7 +414,8 @@ capability is off**. They add their own statuses:
 A caller that hasn't declared one of the `404` codes in its `beacon-understands` header gets
 `unknownRoute` in its place, at the same status.
 
-Game admission applies on `places/propose`, `/mailbox` and `/media`. A game write that names no game
+Game admission applies on `places/propose`, `/mailbox` and `/media`. On `/appdata` admission applies
+to a new save and never to a read or a deletion. A game write that names no game
 fails admission too.
 
 The places reads are public and unsigned, with a read limit per IP. The **admin** routes are signed
@@ -422,7 +440,7 @@ hears the news for every game and for its own game. A socket that names none hea
 Copy [`.env.example`](.env.example) to `.env` for local development. The [deploy
 guide](../../doc/deploy.md) covers the deployment settings in context.
 
-**The environment supplies defaults and not the last word.** 43 of these settings are operator
+**The environment supplies defaults and not the last word.** 47 of these settings are operator
 policy. They live in the `settings` table, where an admin changes them without a redeploy. The rest
 are the deployment's shape, its secrets or the access-control settings that protect the others. The
 server reads those from the environment and nowhere else.
@@ -516,7 +534,7 @@ Some notes on the core settings:
 | `BEACON_NEWS_RATE_LIMIT_WINDOW_MS`        | `60000` | the window per IP for `GET /server/news` and its RSS       |
 | `BEACON_NEWS_RATE_LIMIT_MAX`              | `300`   | news fetches per IP per window                             |
 | `BEACON_SIGNED_READ_RATE_LIMIT_WINDOW_MS` | `60000` | the window per IP for the signed player reads              |
-| `BEACON_SIGNED_READ_RATE_LIMIT_MAX`       | `300`   | `mailbox/fetch` and `places/proposals/fetch` per IP        |
+| `BEACON_SIGNED_READ_RATE_LIMIT_MAX`       | `300`   | signed player reads per IP                                 |
 | `BEACON_WS_DEBUG`                         | `off`   | `on` logs the map watch on the live channel                |
 
 Some notes on the limits:
@@ -534,8 +552,8 @@ Some notes on the limits:
 - The descriptor has its **own** bucket. The descriptor signs per request, and a client must fetch
   the descriptor to add the server. So the busy paths must not be able to use up its budget. The
   about page has its own bucket for the same reason.
-- The signed player reads have a bucket of their own. They are `POST /mailbox/fetch` and
-  `POST /places/proposals/fetch`. The bucket is checked before the signature, so it bounds how many
+- The signed player reads have a bucket of their own. They are `POST /mailbox/fetch`,
+  `POST /places/proposals/fetch`, `POST /appdata/check` and `POST /appdata/fetch`. The bucket is checked before the signature, so it bounds how many
   signatures a stranger can make the server check. A player's mailbox poll is two fetches a minute
   per server.
 - `BEACON_WS_DEBUG` logs connections and transports with `subscribe` and `setCells`. The setting
@@ -558,35 +576,57 @@ set that is on.
 
 **Media** (`BEACON_MEDIA=on`):
 
-| Setting                             | Default                      | What it sets                                               |
-| ----------------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `BEACON_MEDIA`                      | `off`                        | turns the media store on                                   |
-| `BEACON_MEDIA_MAX_BYTES`            | 5242880 (5 MiB)              | the largest object (`413` over)                            |
-| `BEACON_MEDIA_QUOTA_BYTES`          | `52428800`                   | the total storage per DID (`413` over)                     |
-| `BEACON_MEDIA_LIMIT_BYTES`          | none                         | the whole store's ceiling, set at deploy time              |
-| `BEACON_MEDIA_RATE_LIMIT_MAX`       | `60`                         | uploads per DID per window                                 |
-| `BEACON_MEDIA_RATE_LIMIT_WINDOW_MS` | `60000`                      | the upload window per DID                                  |
-| `BEACON_MEDIA_TYPES`                | image types and `audio/mpeg` | the allowed MIME types                                     |
-| `BEACON_MEDIA_BACKEND`              | `fs`                         | the blob backend: `fs` or `s3`                             |
-| `BEACON_MEDIA_DIR`                  | `beacon-media`               | the blob directory for the `fs` backend                    |
-| `BEACON_MEDIA_S3_ENDPOINT`          | none                         | the S3-compatible endpoint                                 |
-| `BEACON_MEDIA_S3_REGION`            | `auto`                       | the region: `auto` for R2, or a region such as `us-east-1` |
-| `BEACON_MEDIA_S3_BUCKET`            | none                         | the bucket, required for `s3`                              |
-| `BEACON_MEDIA_S3_ACCESS_KEY_ID`     | none                         | the access key id, required for `s3`                       |
-| `BEACON_MEDIA_S3_SECRET_ACCESS_KEY` | none                         | the secret access key, required for `s3`                   |
-| `BEACON_MEDIA_S3_FORCE_PATH_STYLE`  | `false`                      | path-style addressing, for MinIO and some Spaces setups    |
-| `BEACON_MEDIA_S3_PREFIX`            | none                         | a key prefix within the bucket                             |
-| `BEACON_MEDIA_CDN_URL`              | none                         | a public CDN base that `GET /media/:hash` redirects to     |
+| Setting                             | Default                      | What it sets                                                |
+| ----------------------------------- | ---------------------------- | ----------------------------------------------------------- |
+| `BEACON_MEDIA`                      | `off`                        | turns the media store on                                    |
+| `BEACON_MEDIA_MAX_BYTES`            | 5242880 (5 MiB)              | the largest object (`413` over)                             |
+| `BEACON_MEDIA_QUOTA_BYTES`          | `52428800`                   | the total storage per DID (`413` over)                      |
+| `BEACON_MEDIA_LIMIT_BYTES`          | none                         | the ceiling for media and cold app data, set at deploy time |
+| `BEACON_MEDIA_RATE_LIMIT_MAX`       | `60`                         | uploads per DID per window                                  |
+| `BEACON_MEDIA_RATE_LIMIT_WINDOW_MS` | `60000`                      | the upload window per DID                                   |
+| `BEACON_MEDIA_TYPES`                | image types and `audio/mpeg` | the allowed MIME types                                      |
+| `BEACON_MEDIA_BACKEND`              | `fs`                         | the blob backend: `fs` or `s3`                              |
+| `BEACON_MEDIA_DIR`                  | `beacon-media`               | the blob directory for the `fs` backend                     |
+| `BEACON_MEDIA_S3_ENDPOINT`          | none                         | the S3-compatible endpoint                                  |
+| `BEACON_MEDIA_S3_REGION`            | `auto`                       | the region: `auto` for R2, or a region such as `us-east-1`  |
+| `BEACON_MEDIA_S3_BUCKET`            | none                         | the bucket, required for `s3`                               |
+| `BEACON_MEDIA_S3_ACCESS_KEY_ID`     | none                         | the access key id, required for `s3`                        |
+| `BEACON_MEDIA_S3_SECRET_ACCESS_KEY` | none                         | the secret access key, required for `s3`                    |
+| `BEACON_MEDIA_S3_FORCE_PATH_STYLE`  | `false`                      | path-style addressing, for MinIO and some Spaces setups     |
+| `BEACON_MEDIA_S3_PREFIX`            | none                         | a key prefix within the bucket                              |
+| `BEACON_MEDIA_CDN_URL`              | none                         | a public CDN base that `GET /media/:hash` redirects to      |
 
 Some notes on media:
 
 - `BEACON_MEDIA_MAX_BYTES` **also sizes the JSON body parser for the whole process**, with media on
   or off. Media can be turned on at runtime.
-- `BEACON_MEDIA_LIMIT_BYTES` covers every uploader and import together. Over the limit an upload
-  answers `413`, and an import stops and counts what it left out.
+- `BEACON_MEDIA_LIMIT_BYTES` covers every uploader and import together, and the cold saves of app
+  data. Over the limit an upload answers `413`, and an import stops and counts what it left out.
 - The EXIF and GPS check covers **images only**. A type that isn't an image (such as audio) is
   stored as is. The client must strip its metadata.
 - A missing `BEACON_MEDIA_S3_BUCKET` stops the boot for the `s3` backend.
+
+**App data** (`BEACON_APPDATA=on`, as the [app data spec](../../doc/spec/app-data.md) describes):
+
+| Setting                                           | Default         | What it sets                                                  |
+| ------------------------------------------------- | --------------- | ------------------------------------------------------------- |
+| `BEACON_APPDATA`                                  | `off`           | turns app data on                                             |
+| `BEACON_APPDATA_MAX_BYTES`                        | 1048576 (1 MiB) | the largest save (`413` over), at most 4 MiB                  |
+| `BEACON_APPDATA_ACCOUNT_BYTES`                    | 4194304 (4 MiB) | the total for one account over every game (`413` over)        |
+| `BEACON_APPDATA_RETENTION_DAYS`                   | `730`           | days an unused save is kept, where 0 keeps it for good        |
+| `BEACON_APPDATA_HOT_LIMIT_BYTES`                  | none            | the ceiling for hot saves in the database, set at deploy time |
+| `BEACON_APPDATA_NEW_ACCOUNT_RATE_LIMIT_MAX`       | `30`            | accounts that store their first save, per IP per window       |
+| `BEACON_APPDATA_NEW_ACCOUNT_RATE_LIMIT_WINDOW_MS` | `3600000`       | the window for new accounts                                   |
+
+Some notes on app data:
+
+- Turning on `BEACON_APPDATA` is enough for a self-hosted server. Nothing else needs a setting.
+- With `BEACON_MEDIA_BACKEND=s3` large and idle saves go to the media bucket under `appdata/`, also
+  when media is off. With `fs` every save stays in the database.
+- A save over 128 KiB can be written 3 times in 30 minutes, and a smaller one 3 times in 3 minutes.
+- An account's first save counts against the limit for new accounts, so one address can't fill the
+  server with made-up accounts. Raise the limit for a server whose players share one address.
+- An operator can't read a save. `admin.status` reports how many there are and their size.
 
 **Geocode** (`BEACON_GEOCODE=on`):
 

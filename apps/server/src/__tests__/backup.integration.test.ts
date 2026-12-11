@@ -11,6 +11,8 @@ import { runtimeSettingsFrom } from "../settings/registry";
 import { SettingsService } from "../settings/settings.service";
 import { migrate } from "../stores/pg.migrations";
 import { MemorySettingsStore } from "./memory-stores";
+import { PgAppDataStore } from "../stores/app-data.pg.store";
+import { objectId, saveRecord } from "./app-data-rows";
 import { testDatabaseUrl } from "./pg-twin";
 import { testConfig } from "./test-config";
 import { memoryBlobStore } from "./test-helpers";
@@ -70,12 +72,21 @@ suite("backup, against a real object store", () => {
   it("uploads a whole backup and lists back its manifest and files", async () => {
     const wallet = createWallet();
     const { blob, blobs } = memoryBlobStore();
+    const saves = memoryBlobStore();
     const bytes = randomBytes(4096);
     const hash = sha256Base64url(bytes);
     blobs.set(hash, bytes);
     await pool.query(
       "INSERT INTO media (hash, type, size, owner, uploaded_at, last_access_at) VALUES ($1, 'image/jpeg', $2, $3, $4, NULL)",
       [hash, bytes.length, wallet.account.did, new Date().toISOString()],
+    );
+    const body = randomBytes(2048);
+    const object = objectId("cold");
+    saves.blobs.set(object, body);
+    await new PgAppDataStore(pool).put(
+      saveRecord(wallet.account.did, "main", body, object),
+      null,
+      64,
     );
     const settings = new SettingsService(
       new MemorySettingsStore(),
@@ -87,6 +98,7 @@ suite("backup, against a real object store", () => {
     const service = new BackupService(runs, {
       connections: pool,
       blobs: blob,
+      appDataBucket: saves.blob,
       settings,
       identity: {
         account: { did: wallet.account.did },
@@ -116,6 +128,7 @@ suite("backup, against a real object store", () => {
       JSON.parse(await objectText(`${prefix}/manifest.json`)),
     );
     expect(manifest).toMatchObject({ host: "backup.itest", media: { count: 1, missing: 0 } });
+    expect(manifest.appData).toEqual({ count: 1, bytes: 2048, missing: 0 });
 
     const listed = await client.send(
       new ListObjectsV2Command({ Bucket: bucket, Prefix: `${prefix}/` }),
@@ -133,6 +146,7 @@ suite("backup, against a real object store", () => {
     try {
       await migrate(restored);
       const destBlobs = memoryBlobStore();
+      const destSaves = memoryBlobStore();
       const destSettings = new SettingsService(
         new MemorySettingsStore(),
         runtimeSettingsFrom(testConfig()),
@@ -143,6 +157,7 @@ suite("backup, against a real object store", () => {
       const dest = new BackupService(new PgBackupRunStore(restored), {
         connections: restored,
         blobs: destBlobs.blob,
+        appDataBucket: destSaves.blob,
         settings: destSettings,
         identity: {
           account: { did: wallet.account.did },
@@ -167,6 +182,10 @@ suite("backup, against a real object store", () => {
       expect(restarted).toBe(1);
       expect(await dest.getRun(restoring.id)).toMatchObject({ status: "done", kind: "restore" });
       expect(destBlobs.blobs.get(hash)?.equals(bytes)).toBe(true);
+      const saved = (await new PgAppDataStore(restored).read(wallet.account.did, "cards")).records;
+      expect(saved).toHaveLength(1);
+      expect(saved[0]?.object).not.toBe(object);
+      expect(destSaves.blobs.get(saved[0]!.object!)?.equals(body)).toBe(true);
       const rows = await restored.query("SELECT hash FROM media");
       expect(rows.rows).toEqual([{ hash }]);
     } finally {

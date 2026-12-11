@@ -102,6 +102,7 @@ describe("createStores", () => {
       expect(Object.keys(bundle).sort()).toEqual(
         [
           "access",
+          "appData",
           "backupRuns",
           "blocklist",
           "close",

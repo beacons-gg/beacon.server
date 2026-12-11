@@ -1,7 +1,7 @@
-import { MAX_MAILBOX_BODY } from "@beaconsgg/protocol-types";
+import { MAX_APP_DATA_BYTES, MAX_MAILBOX_BODY } from "@beaconsgg/protocol-types";
 import { describe, expect, it } from "vitest";
 import { MAX_QUERY_CELLS } from "../common/query";
-import { loadConfig, type ServerConfig } from "../config";
+import { loadConfig, MAX_APP_DATA_RETENTION_DAYS, type ServerConfig } from "../config";
 import { GEOCODE_PROVIDERS } from "../geocode/geocode-provider";
 import {
   DEPLOY_TIME_FIELDS,
@@ -228,6 +228,28 @@ describe("schemas are calibrated against the consumer, not just loadConfig", () 
     expect(() => testConfig({ BEACON_MAILBOX_MAX_BODY: String(MAX_MAILBOX_BODY + 1) })).toThrow(
       /BEACON_MAILBOX_MAX_BODY.*at most 4096/,
     );
+  });
+
+  it("caps a save's size at the wire cap", () => {
+    const { schema } = SETTING_SPECS.appDataMaxBytes;
+    expect(schema.safeParse(MAX_APP_DATA_BYTES).success).toBe(true);
+    expect(schema.safeParse(MAX_APP_DATA_BYTES + 1).success).toBe(false);
+    const max = (bytes: number): number =>
+      testConfig({ BEACON_APPDATA_MAX_BYTES: String(bytes) }).appDataMaxBytes;
+    expect(max(MAX_APP_DATA_BYTES)).toBe(MAX_APP_DATA_BYTES);
+    expect(() => max(MAX_APP_DATA_BYTES + 1)).toThrow(/BEACON_APPDATA_MAX_BYTES.*at most 4194304/);
+  });
+
+  it("keeps the retention of app data within what a date can hold, where 0 keeps everything", () => {
+    const { schema } = SETTING_SPECS.appDataRetentionDays;
+    expect(schema.safeParse(0).success).toBe(true);
+    expect(schema.safeParse(MAX_APP_DATA_RETENTION_DAYS).success).toBe(true);
+    expect(schema.safeParse(MAX_APP_DATA_RETENTION_DAYS + 1).success).toBe(false);
+    const days = (value: string): number =>
+      testConfig({ BEACON_APPDATA_RETENTION_DAYS: value }).appDataRetentionDays;
+    expect(days("")).toBe(730);
+    expect(days("0")).toBe(0);
+    expect(days("99999999")).toBe(MAX_APP_DATA_RETENTION_DAYS);
   });
 
   it("refuses an empty coverage list, which loadConfig cannot produce", () => {

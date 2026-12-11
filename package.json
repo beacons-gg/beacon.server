@@ -20,6 +20,7 @@
         "beacon.core/doc/core-compatibility.md",
         "beacon.core/doc/game-author.md",
         "beacon.core/doc/release-runbook.md",
+        "beacon.core/doc/spec/app-data.md",
         "beacon.core/doc/spec/discovery.md",
         "beacon.core/doc/spec/identity.md",
         "beacon.core/doc/spec/item-properties.md",
@@ -41,9 +42,9 @@
     "gate": "pnpm exec beacon-check-coverage-tasks && pnpm exec beacon-check-tier-gate && pnpm run check:copy && pnpm run check:refs && turbo run build typecheck && turbo run test:coverage && pnpm run lint && pnpm run format:check"
   },
   "devDependencies": {
-    "@beaconsgg/eslint-config": "^1.8.0",
-    "@beaconsgg/prettier-config": "^1.8.0",
-    "@beaconsgg/vitest-config": "^1.8.0",
+    "@beaconsgg/eslint-config": "^1.9.0",
+    "@beaconsgg/prettier-config": "^1.9.0",
+    "@beaconsgg/vitest-config": "^1.9.0",
     "eslint": "catalog:",
     "prettier": "catalog:",
     "turbo": "catalog:",
