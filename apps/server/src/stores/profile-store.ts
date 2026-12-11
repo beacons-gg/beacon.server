@@ -12,9 +12,9 @@ export interface ProfileRecord {
   /** The high-water version: the profile's, or the removal's. */
   version: number;
   /**
-   * The devices a removed profile revoked. A removal keeps them, and they stay refused after the
-   * player publishes again, since a client can't read the removed list back to carry it forward. Also
-   * the devices a blocked account revoked in a profile this server did not take.
+   * Revoked devices that the profile may not list: those of a removed profile, those that a later
+   * profile left out, and those a blocked account revoked in a profile this server did not take. They
+   * stay refused whatever the player publishes next.
    */
   keptRevoked: DidKey[];
 }

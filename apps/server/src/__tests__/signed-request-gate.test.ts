@@ -144,24 +144,22 @@ describe("SignedRequestGate — the two universal consults", () => {
     expect(err.getResponse()).toMatchObject({ error: "deviceRevoked" });
   });
 
-  it("re-asks every request, so re-authorizing a device restores it without a fresh envelope", async () => {
+  it("re-asks every request, so a revocation counts from the next one on, for good", async () => {
     // The consult is per request and never memoized under the nonce, matching every other consult
-    // on this surface. An owner who recovers a phone they revoked gets it working again on the next
-    // attempt rather than after some cache expires.
+    // on this surface.
     const wallet = createWallet();
     const { gate, profiles, revoke } = gateWith();
-    await revoke(wallet, 2);
     const captured = env(wallet);
+    expect(gate.verify(captured, "mailbox.send").actor).toBe(wallet.account.did);
+    await revoke(wallet, 2);
     await rejectedWith(() => gate.verify(captured, "mailbox.send"));
 
-    await profiles.publish(
-      buildProfile(wallet.account, {
-        version: 3,
-        devices: [{ did: wallet.device.did, auth: wallet.auth }],
-        revoked: [],
-      }),
-    );
-    expect(gate.verify(captured, "mailbox.send").actor).toBe(wallet.account.did);
+    // A later profile that lists the device again doesn't bring it back.
+    const devices = [{ did: wallet.device.did, auth: wallet.auth }];
+    const listed = buildProfile(wallet.account, { version: 3, devices, revoked: [] });
+    expect(await profiles.publish(listed)).toMatchObject({ ok: true });
+    const err = await rejectedWith(() => gate.verify(captured, "mailbox.send"));
+    expect(err.getResponse()).toMatchObject({ error: "deviceRevoked" });
   });
 
   it("still refuses a bad signature and a wrong op name, ahead of either consult", async () => {

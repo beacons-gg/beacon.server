@@ -147,6 +147,9 @@ Storing a save or a reader list also needs the account's profile on this server.
 the server learns which devices the player revoked. Without one the server answers
 `404 unknownProfile`, with `removed: true` when the player removed the profile.
 
+A device that a profile revoked stays refused for good, also when a later profile leaves it out or the
+player removes the profile.
+
 A blocked account can still revoke a device. The server refuses the new profile with `403 denied` and
 takes only its list of revoked devices, so a stolen phone can't read or delete the saves.
 

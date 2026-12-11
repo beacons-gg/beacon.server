@@ -65,12 +65,21 @@ function refusedBy(reason: "invalid" | "stale", held: ProfileRecord | undefined)
     : { ok: false, error: "invalid" };
 }
 
-/** The most revoked devices kept apart from a profile, far over what one player has. */
-const MAX_KEPT_REVOKED = 1024;
+/**
+ * The most revoked devices kept apart from a profile. A full profile lists about 1100, so only an
+ * account that keeps dropping whole lists gets here.
+ */
+const MAX_KEPT_REVOKED = 4096;
 
-/** The devices that stay refused whatever the account publishes next: `added`, and those held. */
-const keepRevoked = (held: ProfileRecord | undefined, added: readonly DidKey[] = []): DidKey[] =>
-  [...new Set([...added, ...(held?.keptRevoked ?? [])])].slice(0, MAX_KEPT_REVOKED);
+/**
+ * The devices that stay refused whatever the account publishes next: those held and `added`. One that
+ * is held is never dropped for a new one.
+ */
+function keepRevoked(held: ProfileRecord | undefined, added: readonly DidKey[] = []): DidKey[] {
+  const kept = held?.keptRevoked ?? [];
+  const room = Math.max(MAX_KEPT_REVOKED, kept.length);
+  return [...new Set([...kept, ...added])].slice(0, room);
+}
 
 /**
  * The published-profile registry (beacon.core `doc/spec/identity.md` §6) — what gives offline
@@ -80,7 +89,8 @@ const keepRevoked = (held: ProfileRecord | undefined, added: readonly DidKey[] =
  *
  * A player's signed removal (§6.3) drops the profile and leaves a {@link ProfileRecord} in its
  * place: the high-water version, so no older copy can be published back, and the revoked devices,
- * which stay refused even after the player publishes again.
+ * which stay refused even after the player publishes again. They also stay refused when a later
+ * profile leaves them out.
  *
  * The in-memory map is a **write-through cache** over the durable {@link ProfileStore} (injected
  * from the store factory): reads (`isRevoked`, called per op by the
@@ -144,11 +154,15 @@ export class ProfilesService implements OnModuleInit, DeviceRevocations {
         }
         return { ok: false, error: "denied" };
       }
+      // A revocation is for good. An app that rebuilds the profile from an old copy, or forgets the
+      // list, must not let a lost phone back in.
+      const { revoked = [] } = accepted.profile;
+      const dropped = held?.profile?.revoked?.filter((device) => !revoked.includes(device));
       await this.write({
         id: accepted.profile.id,
         profile: accepted.profile,
         version: accepted.profile.version,
-        keptRevoked: held?.keptRevoked ?? [],
+        keptRevoked: keepRevoked(held, dropped),
       });
       return { ok: true, profile: accepted.profile };
     });
@@ -214,8 +228,8 @@ export class ProfilesService implements OnModuleInit, DeviceRevocations {
   }
 
   /**
-   * Best-effort online check: true only if the profile we hold for `account` revokes `device`, or a
-   * profile the player removed did.
+   * Best-effort online check: true only if a profile that `account` sent here revoked `device`,
+   * whatever the account published or removed since. A blocked account's counts too.
    */
   isRevoked(account: DidKey, device: DidKey): boolean {
     const record = this.records.get(account);

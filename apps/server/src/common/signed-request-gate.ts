@@ -128,8 +128,8 @@ export class SignedRequestGate {
     // `doc/spec/identity.md` §2.1). So nothing else on this path turns a revoked device away, and
     // every path has to ask.
     //
-    // Asked per request and never memoized under the nonce, so a device un-revoked by a later
-    // published profile is admitted again on its next attempt rather than staying refused.
+    // Asked per request and never memoized under the nonce, so a revocation counts from the next
+    // request on. Nothing undoes one: a device that returns gets a fresh key.
     //
     // Its own code, not the block's `denied`: the two want different things from the player, and
     // the block check above runs first, so a blocked actor still learns nothing about their
