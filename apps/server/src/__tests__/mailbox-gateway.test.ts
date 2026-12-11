@@ -13,6 +13,7 @@ import {
   signedEnv,
   testBlocklist,
   testBlocklistFromEnv,
+  TEST_SERVER,
   testSignedRequestGate,
   testMemberList,
 } from "./test-helpers";
@@ -106,7 +107,7 @@ describe("MailboxGateway.onSubscribe — signed private subscribe", () => {
     await profiles.publish(buildProfile(w.account, { version: 1, devices, revoked: [] }));
 
     const gw = new MailboxGateway(
-      new SignedRequestGate(testBlocklist(), profiles, testMemberList()),
+      new SignedRequestGate(testBlocklist(), profiles, testMemberList(), TEST_SERVER),
       ON,
     );
     const before = fakeSocket();

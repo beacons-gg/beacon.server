@@ -26,8 +26,7 @@ interface Route<P> {
 
 /**
  * The app data endpoints (beacon.core `doc/spec/app-data.md` §4). Each takes a signed envelope that
- * names this server in `host`, and all but the deletion of everything name a game. When the feature
- * is off the routes 404.
+ * names a game, and this server in the `host` of its params. When the feature is off the routes 404.
  *
  * **The owner can always read and delete.** A check, a fetch and both kinds of deletion answer an
  * account the operator blocked or removed from the members, and for a game this server no longer

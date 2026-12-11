@@ -66,8 +66,9 @@ Every signed request passes the server's one signed-request gate, in this order:
 1. The op name matches the route.
 2. `verifyOp` checks the signature and returns the actor.
 3. `issuedAt` is within the freshness window.
-4. The actor isn't on the blocklist.
-5. The signing device isn't revoked.
+4. The request is for this server ([room operation](room-operation.md) §3.1).
+5. The actor isn't on the blocklist.
+6. The signing device isn't revoked.
 
 Each route then checks its game and its nonce, and acts. The whole envelope is signed over its
 canonical JSON, so the sender signs the message body too. The server still never reads the body.

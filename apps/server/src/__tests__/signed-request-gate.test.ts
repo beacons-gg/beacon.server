@@ -11,7 +11,14 @@ import { ulid } from "ulid";
 import { describe, expect, it } from "vitest";
 import { SignedRequestGate } from "../common/signed-request-gate";
 import { ProfilesService } from "../profiles/profiles.service";
-import { rejectedWith, testBlocklist, testMemberList } from "./test-helpers";
+import {
+  rejectedWith,
+  signedEnv,
+  TEST_SERVER,
+  testBlocklist,
+  testMemberList,
+  testSignedRequestGate,
+} from "./test-helpers";
 
 /** A signed envelope from `wallet`'s device — which is what the revocation consult keys on. */
 const env = (wallet: Wallet, op = "mailbox.send"): unknown =>
@@ -29,7 +36,7 @@ function gateWith(): {
   revoke: (wallet: Wallet, version: number) => Promise<void>;
 } {
   const profiles = new ProfilesService(testBlocklist()); // no store -> pure in-memory registry
-  const gate = new SignedRequestGate(testBlocklist(), profiles, testMemberList());
+  const gate = new SignedRequestGate(testBlocklist(), profiles, testMemberList(), TEST_SERVER);
   const revoke = async (wallet: Wallet, version: number): Promise<void> => {
     const devices = [{ did: wallet.device.did, auth: wallet.auth }];
     const revoked = version > 1 ? [wallet.device.did] : [];
@@ -47,6 +54,72 @@ describe("SignedRequestGate — the envelope", () => {
     expect(err.getResponse()).toMatchObject({ error: "invalid", fields: ["region"] });
     // The non-throwing form carries them too, for the WS gateway's ack.
     expect(gate.check(newer, "mailbox.send")).toMatchObject({ ok: false, fields: ["region"] });
+  });
+});
+
+describe("SignedRequestGate — the server a request is for", () => {
+  const wallet = createWallet();
+  const sent = (host?: string, op = "mailbox.send") =>
+    signOpWithWallet(wallet, { op, nonce: ulid(), params: {}, ...(host ? { host } : {}) });
+
+  it("takes a request that names this server, in any case, and one that names none", () => {
+    const gate = testSignedRequestGate();
+    for (const host of [undefined, TEST_SERVER.host, "Beacon.Example"]) {
+      expect(gate.check(sent(host), "mailbox.send")).toMatchObject({ ok: true });
+      expect(gate.verifyAdmin(sent(host), "mailbox.send").actor).toBe(wallet.account.did);
+    }
+  });
+
+  it("refuses a request for another server as 400 invalid, the owner's and an admin's too", async () => {
+    const gate = testSignedRequestGate();
+    const foreign = sent("other.example");
+    for (const verify of [
+      () => gate.verify(foreign, "mailbox.send"),
+      () => gate.verifyWrite(foreign, "mailbox.send"),
+      () => gate.verifyOwner(foreign, "mailbox.send"),
+      () => gate.verifyAdmin(foreign, "mailbox.send"),
+    ]) {
+      const err = await rejectedWith(verify);
+      expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+      expect(err.getResponse()).toEqual({
+        ok: false,
+        error: "invalid",
+        message: "this request is for other.example, and this server is beacon.example",
+      });
+    }
+    // The signature covers `host`.
+    const changed = { ...foreign, host: TEST_SERVER.host };
+    expect(gate.check(changed, "mailbox.send")).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("can require the name on the admin surface alone, or everywhere", async () => {
+    const admin = testSignedRequestGate({ server: { requireHost: "admin" } });
+    expect(admin.verify(sent(), "mailbox.send").actor).toBe(wallet.account.did);
+    const err = await rejectedWith(() => admin.verifyAdmin(sent(), "mailbox.send"));
+    expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+    expect(err.getResponse()).toMatchObject({
+      error: "invalid",
+      message: expect.stringContaining("call the server at beacon.example"),
+    });
+    expect(admin.verifyAdmin(sent(TEST_SERVER.host), "mailbox.send").actor).toBe(
+      wallet.account.did,
+    );
+
+    const all = testSignedRequestGate({ server: { requireHost: "all" } });
+    for (const verify of [
+      () => all.verify(sent(), "mailbox.send"),
+      () => all.verifyOwner(sent(), "mailbox.send"),
+      () => all.verifyAdmin(sent(), "mailbox.send"),
+    ]) {
+      expect((await rejectedWith(verify)).getStatus()).toBe(HttpStatus.BAD_REQUEST);
+    }
+    expect(all.check(sent(TEST_SERVER.host), "mailbox.send")).toMatchObject({ ok: true });
+  });
+
+  it("leaves an app data request alone, which names its server in its params", () => {
+    const all = testSignedRequestGate({ server: { requireHost: "all" } });
+    const check = signedEnv(wallet, "appdata.check", { host: TEST_SERVER.host });
+    expect(all.verifyOwner(check, "appdata.check").actor).toBe(wallet.account.did);
   });
 });
 
@@ -93,7 +166,7 @@ describe("SignedRequestGate — the two universal consults", () => {
     ];
 
     const profiles = new ProfilesService(testBlocklist());
-    const gate = new SignedRequestGate(testBlocklist(), profiles, testMemberList());
+    const gate = new SignedRequestGate(testBlocklist(), profiles, testMemberList(), TEST_SERVER);
     await profiles.publish(buildProfile(account, { version: 1, devices }));
     await profiles.publish(buildProfile(account, { version: 2, devices, revoked: [lost.did] }));
 
@@ -120,6 +193,7 @@ describe("SignedRequestGate — the two universal consults", () => {
         },
       },
       testMemberList(),
+      TEST_SERVER,
     );
 
     const err = await rejectedWith(() => gate.verify(env(wallet), "mailbox.send"));
@@ -134,6 +208,7 @@ describe("SignedRequestGate — the two universal consults", () => {
       testBlocklist([wallet.account.did]),
       { isRevoked: () => revoked },
       testMemberList(),
+      TEST_SERVER,
     );
     expect(gate.verifyOwner(env(wallet), "mailbox.send").actor).toBe(wallet.account.did);
     await rejectedWith(() => gate.verify(env(wallet), "mailbox.send"));

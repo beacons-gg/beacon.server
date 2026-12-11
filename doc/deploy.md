@@ -678,7 +678,9 @@ open the key. Without a passphrase, start the server with the backup's key inste
 (`BEACON_KEY_PROVIDER=file` and `BEACON_KEY_FILE`). Keep the passphrase, because the passphrase now
 opens the server's identity.
 
-So you can restore a server and check it at any address before the domain moves. To switch over:
+So you can restore a server and check it at any address before the domain moves. Leave
+`BEACON_REQUIRE_HOST` at `off` until the switch is done. With another value the server refuses the
+console at any address but its own name. To switch over:
 
 1. Point the domain at the server.
 2. Check the server.

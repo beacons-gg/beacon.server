@@ -1,6 +1,7 @@
 import type { AppDataTier } from "@beaconsgg/protocol-types";
 import type { KeyedMutex } from "@beaconsgg/server-runtime";
 import { Logger } from "@nestjs/common";
+import { shutdownWait } from "../common/shutdown-wait";
 import type { StorageRoom } from "../media/storage-limit";
 import type { AppDataRecord, AppDataSaveRow, AppDataStore } from "../stores/app-data-store";
 import type { AppDataBodies } from "./app-data-bodies";
@@ -23,8 +24,6 @@ const IDLE_MS = 30 * DAY_MS;
 const SWEEP_MS = 60 * 60_000;
 /** When the first pass runs, so that a server restarted every hour still gets one. */
 const FIRST_SWEEP_MS = 5 * 60_000;
-/** How long shutdown waits for background work. What is left is picked up by a later pass. */
-const SHUTDOWN_WAIT_MS = 5000;
 
 /** The knobs the tiers need: a part of `AppDataConfig`, read live. */
 export interface AppDataTiersConfig {
@@ -87,10 +86,8 @@ export class AppDataTiers {
   async stop(): Promise<void> {
     this.stopped = true;
     for (const timer of this.timers) clearTimeout(timer);
-    await Promise.race([
-      this.idle(),
-      new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WAIT_MS).unref()),
-    ]);
+    // What is left is picked up by a later pass.
+    await shutdownWait(this.idle());
     await this.deps.bodies.close();
   }
 

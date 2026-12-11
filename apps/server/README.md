@@ -199,9 +199,12 @@ preview.
 | `env.ts`                   | operational switches read from `process.env` outside the `ServerConfig` schema             |
 | `media-metadata.ts`        | the `exifr` detector for EXIF and GPS metadata, **for images only**                        |
 | `outbound-http.ts`         | the server's seam for third-party HTTP with a timeout, a user agent and an outbound budget |
+| `shutdown-wait.ts`         | how long a service may hold up a shutdown for work under way                               |
+| `this-server.ts`           | whether the server a request names is this one                                             |
 | `query.ts`                 | `validatedCsvParam` and `MAX_QUERY_CELLS`, the one check on cell lists in a query          |
 
 The signed-request gate checks the op name, verifies the signature and checks `issuedAt`. The gate
+refuses a request that names another server. The gate
 then checks that the actor isn't blocked and that the **device isn't revoked**. The gate answers as
 a `check` verdict or as a `verify` call that throws. The exception filter sends a refusal code newer
 than the caller's `beacon-understands` header as its `CODE_FALLBACKS` entry. The filter also gives
@@ -480,6 +483,7 @@ deliberate choice without notice.
 | `BEACON_TRUST_PROXY`         | no hop trusted           | the number of proxy hops Express trusts for `req.ip`                          |
 | `BEACON_BLOCKLIST`           | none                     | DIDs refused on signed requests, which **seed** the durable blocklist at boot |
 | `BEACON_ADMINS`              | none                     | the server-wide operator list for the signed admin routes                     |
+| `BEACON_REQUIRE_HOST`        | `off`                    | the signed requests that must name this server: `off`, `admin` or `all`       |
 | `BEACON_GAMES`               | every game               | the game slugs this server admits, comma-separated                            |
 | `BEACON_REPORT_RETENTION`    | 15552000 (180 days)      | how long a resolved player report is kept, in seconds                         |
 
@@ -503,6 +507,9 @@ Some notes on the core settings:
   guide](../../doc/deploy.md#beacon_trust_proxy-is-required-behind-any-edge) describes.
 - An admin op unblocks a DID that `BEACON_BLOCKLIST` seeded.
 - With no `BEACON_ADMINS` the admin routes answer `404`.
+- `BEACON_REQUIRE_HOST` is about a signed request that names no server. `admin` refuses one on the
+  admin routes, and `all` refuses one everywhere. The [room operation
+  spec](../../doc/spec/room-operation.md) §3.1 has the rule and what to check before you turn it on.
 - An empty `BEACON_GAMES` admits every game, and so does `*`. The descriptor advertises each slug as
   `game:<slug>`. Admission gates placements, room ops, scout reports, place proposals, mail and
   media. A write that names no game is refused either way.

@@ -102,7 +102,7 @@ export const RUNTIME_SETTING_KEYS = [
  * - **Listen** (`port`, `host`) — `port` binds the socket at boot, and `host` is baked into every
  *   minted room id, so changing it orphans ids clients already hold.
  * - **Secrets and deploy shape** — key material, S3 credentials, filesystem paths, the Swagger mount.
- * - **Access control** (`admins`, `corsOrigins`, `trustProxy`) — see §3.3. Each is the control that
+ * - **Access control** (`admins`, `requireHost`, `corsOrigins`, `trustProxy`) — see §3.3. Each is the control that
  *   protects the others, and the rule is that *a setting which can disable a control does not itself
  *   become admin-editable*. An admin who could edit `admins` could empty the allowlist and lock the
  *   operator out; one who could widen `corsOrigins` could hand the server to every browser; one who
@@ -117,6 +117,7 @@ export const RUNTIME_SETTING_KEYS = [
 export const DEPLOY_TIME_KEYS = [
   "port",
   "host",
+  "requireHost",
   "version",
   "databaseUrl",
   "pgPoolSize",
@@ -204,6 +205,7 @@ export const DEPLOY_TIME_FIELDS: {
 } = {
   port: { env: "PORT", secret: false },
   host: { env: "BEACON_HOST", secret: false },
+  requireHost: { env: "BEACON_REQUIRE_HOST", secret: false },
   version: { env: "BEACON_VERSION", secret: false },
   databaseUrl: { env: "BEACON_DATABASE_URL", secret: true },
   pgPoolSize: { env: "BEACON_PG_POOL_SIZE", secret: false },

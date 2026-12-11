@@ -10,6 +10,7 @@ import type {
 } from "@beaconsgg/protocol-types";
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
 import { ulid } from "ulid";
+import { shutdownWait } from "../common/shutdown-wait";
 import { BackupBucket, checkBackupEndpoint, type BackupBucketOptions } from "./backup-target";
 import { MEDIA_READ_STALL_MS, retrying } from "./backup-files";
 import {
@@ -58,9 +59,6 @@ type ServiceDeps = BackupJobDeps &
     /** Ends this process after a restore, so it comes back with the restored state in memory. */
     restart: () => void;
   };
-
-/** How long shutdown waits for an aborted run to record that it failed. */
-const SHUTDOWN_WAIT_MS = 5000;
 
 /** A start refused because a run of either kind is already live: a 409. */
 export class BackupBusyError extends Error {
@@ -134,10 +132,7 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
     this.stopping.abort(new Error("server shutting down"));
     const running = this.active;
     if (running === undefined) return;
-    await Promise.race([
-      running,
-      new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WAIT_MS).unref()),
-    ]);
+    await shutdownWait(running);
   }
 
   /**

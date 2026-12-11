@@ -13,6 +13,7 @@ import {
   Get,
   HttpException,
   HttpStatus,
+  Inject,
   Logger,
   Param,
   Post,
@@ -27,6 +28,9 @@ import { SignedRequestGate } from "../common/signed-request-gate";
 import { opsOf, SIGNED_ROUTES } from "../common/signed-routes";
 import { WriteRateLimitGuard } from "../common/rate-limit.guard";
 import { PlayerReadRateLimitGuard } from "../common/read-rate-limit.guard";
+import { isThisServer, notForThisServer } from "../common/this-server";
+import type { ServerConfig } from "../config";
+import { SERVER_CONFIG } from "../settings/live-config";
 import { statusForError } from "./http-status";
 import { RoomsService } from "./rooms.service";
 
@@ -54,6 +58,7 @@ export class RoomsController {
     private readonly signed: SignedRequestGate,
     private readonly games: GameGate,
     private readonly budgets: DidBudgets,
+    @Inject(SERVER_CONFIG) private readonly config: Pick<ServerConfig, "host">,
   ) {}
 
   /** Place a room: a signed `place` op -> mint `unique@host`, take custody (`doc/spec/room-operation.md` §9.1). */
@@ -209,6 +214,11 @@ export class RoomsController {
     // Its `params` are a `z.record(z.unknown())` here, so this says nothing about those.
     const env = parseParams(opEnvelopeSchema, body);
     if (env.room !== id) badRequest("envelope room does not match the URL");
+    // A room's id already ends in its server's host, so a room op needs no `host` of its own. One that
+    // has it anyway has to be right.
+    if (env.host !== undefined && !isThisServer(env.host, this.config)) {
+      badRequest(notForThisServer(env.host, this.config));
+    }
     // An op this route does not take is the request's fault, as on every other signed route: 400
     // `invalid` at the door, not the engine's 403 `denied`, which is for an op the room refuses.
     if (!ROOM_OP_NAMES.has(env.op)) {
