@@ -84,8 +84,9 @@ drains the server on shutdown and closes the stores.
   over `MAX_PROFILE_BYTES` (64 KiB of canonical JSON) answers `413 tooLarge`. `GET /profiles/:id`
   returns an account's public name and avatar, or `404 unknownProfile`. `POST /profiles/remove`
   takes the player's root-signed removal (beacon.core `doc/spec/identity.md` §6.3). The server
-  drops the profile and keeps the account, the version and the devices the profile revoked. Those
-  devices stay refused after the player publishes again. The durable **revocation registry** backs
+  drops the profile and keeps the account, the version and the devices the profile revoked. A
+  revoked device stays refused for good, also after a later profile that leaves the device out. A
+  device that returns gets a new key. The durable **revocation registry** backs
   the three routes. The registry is a write-through cache over the `ProfileStore`, so `isRevoked`
   is a synchronous check on every op.
 - `GET /server/about` serves the operator's long description (`BEACON_ABOUT`) as Markdown, kept out

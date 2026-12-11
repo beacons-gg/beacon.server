@@ -12,6 +12,7 @@ import {
   MAX_PROFILE_BYTES,
   MAX_PROFILE_REMOVAL_BYTES,
   profileBytes,
+  type DidKey,
 } from "@beaconsgg/protocol-types";
 import { HttpStatus } from "@nestjs/common";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -170,15 +171,49 @@ describe("ProfilesService (revocation registry)", () => {
     expect(await store.all()).toEqual([]);
   });
 
-  it("keeps a limited number of revoked devices, the newest of them", async () => {
-    const [account, lost, store] = [createAccount(), createDevice(), memoryProfiles()];
-    const old = Array.from({ length: 1024 }, (_, i) => `did:key:zOld${i}` as const);
+  it("keeps a limited number of revoked devices, and never drops one for a new one", async () => {
+    const [account, lost, late] = [createAccount(), createDevice(), createDevice()];
+    const store = memoryProfiles();
+    const old = Array.from({ length: 4095 }, (_, i) => `did:key:zOld${i}` as const);
     await store.put({ id: account.did, version: 1, keptRevoked: old });
-    const blocked = new ProfilesService(testBlocklist([account.did]), store);
-    await blocked.onModuleInit();
-    const profile = buildProfile(account, { version: 2, devices: [], revoked: [lost.did] });
-    await blocked.publish(profile);
-    expect((await store.all())[0]?.keptRevoked).toEqual([lost.did, ...old.slice(0, 1023)]);
+    const full = new ProfilesService(testBlocklist(), store);
+    await full.onModuleInit();
+    const revoked = [lost.did, late.did];
+    await full.publish(buildProfile(account, { version: 2, devices: [], revoked }));
+    await full.publish(buildProfile(account, { version: 3, devices: [] }));
+    expect((await store.all())[0]?.keptRevoked).toEqual([...old, lost.did]);
+  });
+
+  it("keeps a list that an earlier release stored over the limit", async () => {
+    const [account, store] = [createAccount(), memoryProfiles()];
+    const old = Array.from({ length: 5000 }, (_, i) => `did:key:zOld${i}` as const);
+    await store.put({ id: account.did, version: 1, keptRevoked: old });
+    const full = new ProfilesService(testBlocklist(), store);
+    await full.onModuleInit();
+    await full.publish(buildProfile(account, { version: 2, devices: [] }));
+    expect((await store.all())[0]?.keptRevoked).toEqual(old);
+  });
+
+  it("keeps a revocation that a later profile leaves out, also across a restart", async () => {
+    const account = createAccount();
+    const [lost, phone] = [createDevice(), createDevice()];
+    const devices = [lost, phone].map(({ did }) => ({ did, auth: authorizeDevice(account, did) }));
+    const store = memoryProfiles();
+    const svc = new ProfilesService(testBlocklist(), store);
+    const publish = (version: number, revoked: DidKey[]) =>
+      svc.publish(buildProfile(account, { version, devices, revoked }));
+    await publish(1, [lost.did]);
+    // An app that rebuilt the profile from an old copy, which still lists the lost phone.
+    expect(await publish(2, [])).toMatchObject({ ok: true });
+    expect(svc.isRevoked(account.did, lost.did)).toBe(true);
+    expect(svc.isRevoked(account.did, phone.did)).toBe(false);
+    await publish(3, [phone.did]);
+    await publish(4, [lost.did]);
+
+    const again = new ProfilesService(testBlocklist(), store);
+    await again.onModuleInit();
+    for (const { did } of [lost, phone]) expect(again.isRevoked(account.did, did)).toBe(true);
+    expect(svc.get(account.did)?.version).toBe(4);
   });
 
   it("persists revocation across a restart (a fresh service on the same store stays revoked)", async () => {
