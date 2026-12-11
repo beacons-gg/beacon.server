@@ -9,10 +9,19 @@ import type { ZodError, ZodType } from "zod";
  * own body. The request gate itself moved to `SignedRequestGate`, which throws through these.
  */
 
-/** A refusal: the `{ ok: false, error, message? }` body every refusal carries, at `status`. */
-export function refusal(status: number, error: string, message?: string): HttpException {
+/**
+ * A refusal: the `{ ok: false, error, message? }` body every refusal carries, at `status`, with the
+ * `details` the code comes with. `retryAfter` among them is sent as the `Retry-After` header too
+ * (`UnderstandsFilter`).
+ */
+export function refusal(
+  status: number,
+  error: string,
+  message?: string,
+  details: Readonly<Record<string, unknown>> = {},
+): HttpException {
   return new HttpException(
-    { ok: false, error, ...(message === undefined ? {} : { message }) },
+    { ok: false, error, ...(message === undefined ? {} : { message }), ...details },
     status,
   );
 }
@@ -85,12 +94,16 @@ export function rateLimited(message: string, error = "rateLimited"): never {
   throw refusal(HttpStatus.TOO_MANY_REQUESTS, error, message);
 }
 
+/** A lock lasts minutes, not milliseconds; one minute is a sensible first wait for a retrying caller. */
+const LOCK_RETRY_AFTER_SECONDS = 60;
+
 /** 503 — the server is locked read-only. A client treats a 5xx as retryable, so no new code to learn. */
 export function writeLocked(): never {
   throw refusal(
     HttpStatus.SERVICE_UNAVAILABLE,
     "writeLocked",
     "this server is locked read-only; try again later",
+    { retryAfter: LOCK_RETRY_AFTER_SECONDS },
   );
 }
 

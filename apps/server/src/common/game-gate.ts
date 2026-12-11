@@ -36,11 +36,13 @@ export function gamesPolicyFrom(c: ServerConfig): GamesPolicy {
  * - `POST /mailbox` and `POST /media` — a game's own message format, and storage the operator
  *   pays for on behalf of the game that uploaded it. An operator's own upload naming no game (the
  *   console's place photos) is the operator's, and the media route admits it.
+ * - `POST /appdata` and `POST /appdata/readers` — a game's saves, storage the operator pays for too.
  *
  * **Not gated:** the admin surface, which must stay out (a misconfigured list must never lock an
  * operator out of the console they would fix it from), and `POST /profiles`, which is the player
- * across every game and carries no envelope. The signed mailbox reads need a slug to filter by
- * ({@link requireGame}) but are not admission: reading your own mail is not writing to the server.
+ * across every game and carries no envelope. The signed mailbox and app data reads need a slug to
+ * filter by ({@link requireGame}) but are not admission: reading your own mail or save is not
+ * writing to the server. Deleting your own save is not either, so a deletion passes for any game.
  *
  * **The slug is self-attested.** It rides inside the signed envelope, so it is tamper-evident, but
  * the signer is the player's device key and a modified build holds one of those too. This is

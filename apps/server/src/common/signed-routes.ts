@@ -26,6 +26,11 @@ import {
   adminSettingsResetParamsSchema,
   adminSettingsSetParamsSchema,
   adminStatusParamsSchema,
+  appDataCheckParamsSchema,
+  appDataDeleteParamsSchema,
+  appDataFetchParamsSchema,
+  appDataPutParamsSchema,
+  appDataReadersParamsSchema,
   mailboxAckParamsSchema,
   mailboxFetchParamsSchema,
   mailboxSendParamsSchema,
@@ -112,6 +117,13 @@ export const SIGNED_ROUTES = {
   "mailbox/ack": op("mailbox.ack", mailboxAckParamsSchema),
   // The envelope rides inside `MediaUpload`, beside the base64 bytes.
   media: op("media.put", mediaPutParamsSchema),
+
+  // The envelope rides inside `AppDataUpload`, beside the base64 body.
+  appdata: op("appdata.put", appDataPutParamsSchema),
+  "appdata/check": op("appdata.check", appDataCheckParamsSchema),
+  "appdata/fetch": op("appdata.fetch", appDataFetchParamsSchema),
+  "appdata/readers": op("appdata.readers", appDataReadersParamsSchema),
+  "appdata/delete": op("appdata.delete", appDataDeleteParamsSchema),
 
   "access/request": op("access.request", accessRequestParamsSchema),
   "access/status": op("access.status", accessStatusParamsSchema),

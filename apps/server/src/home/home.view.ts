@@ -108,6 +108,7 @@ export function homeNews(
 export const CAPABILITIES: ReadonlyArray<{ id: string; label: string }> = [
   { id: "mailbox", label: "Messages between players, held until they are read." },
   { id: "media", label: "Photos on places, rooms and challenges." },
+  { id: "appdata", label: "Private game saves, encrypted on the player's device." },
   { id: "places", label: "A map of real places, curated by the operator." },
   { id: "places-proposals", label: "Players can suggest places for the operator to review." },
   { id: "geocode", label: "Looks up addresses and place names for games." },

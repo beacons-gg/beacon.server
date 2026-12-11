@@ -8,7 +8,8 @@ import type {
   PlaceSnapshotStats,
 } from "@beaconsgg/protocol-types";
 import { columnsOf } from "./pg-columns";
-import type { Pool, PoolClient } from "pg";
+import { inTransaction } from "./pg-transaction";
+import type { Pool } from "pg";
 import {
   type AtlasPinRecord,
   type ApprovedContribution,
@@ -463,21 +464,6 @@ const ROWS_PER_STATEMENT = 500;
 export class PgPlaceStore implements PlaceStore {
   constructor(private readonly pool: Pool) {}
 
-  /** Run `fn` inside one BEGIN…COMMIT (ROLLBACK on any throw). */
-  private async inTransaction(fn: (client: PoolClient) => Promise<void>): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      await fn(client);
-      await client.query("COMMIT");
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
-
   commitPlace(
     place: PlaceRecord,
     source: PlaceSourceRecord,
@@ -489,7 +475,7 @@ export class PgPlaceStore implements PlaceStore {
 
   async commitPlaces(entries: readonly PlaceCommitEntry[]): Promise<void> {
     if (entries.length === 0) return;
-    await this.inTransaction(async (client) => {
+    await inTransaction(this.pool, async (client) => {
       // One transaction whatever the batch size; {@link ROWS_PER_STATEMENT} only bounds parameters.
       // Entries never repeat a `place.unique` (the contract), so the statement slices are disjoint.
       for (let i = 0; i < entries.length; i += ROWS_PER_STATEMENT) {
@@ -539,7 +525,7 @@ export class PgPlaceStore implements PlaceStore {
   }
 
   async retirePlace(unique: string, at: string): Promise<void> {
-    await this.inTransaction(async (client) => {
+    await inTransaction(this.pool, async (client) => {
       await client.query(
         "UPDATE places SET status = 'retired', updated_at = $1 WHERE unique_id = $2",
         [at, unique],

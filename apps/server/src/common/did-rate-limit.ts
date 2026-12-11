@@ -51,6 +51,17 @@ export class DidRateLimiter {
   }
 
   /**
+   * When `key` has budget again, as a timestamp in milliseconds, or undefined while it has some now.
+   * Charges nothing, so a caller can tell a client when to come back.
+   */
+  blockedUntil(key: string, now: number = Date.now()): number | undefined {
+    const entry = this.hits.get(key);
+    if (!entry || entry.count < this.opts.max) return undefined;
+    const until = entry.start + this.opts.windowMs;
+    return until > now ? until : undefined;
+  }
+
+  /**
    * Keep the map bounded: drop entries whose window has fully elapsed.
    *
    * Rate-limited to one sweep per window, which matters once a limiter is keyed on **every** actor
@@ -76,12 +87,17 @@ export class DidRateLimiter {
 
 /**
  * A limiter wired to the conventional `BEACON_<prefix>_RATE_LIMIT_{WINDOW_MS,MAX}` knob pair, which
- * every per-DID and per-IP budget on the server follows. Having one factory makes that convention
- * enforced rather than merely observed, and keeps a new budget from inventing a fourth spelling.
+ * every configurable per-DID and per-IP budget on the server follows. Having one factory makes that
+ * convention enforced rather than merely observed, and keeps a new budget from inventing a fourth
+ * spelling.
  */
-export function envLimiter(prefix: string, maxDefault: number): DidRateLimiter {
+export function envLimiter(
+  prefix: string,
+  maxDefault: number,
+  windowMsDefault = 60_000,
+): DidRateLimiter {
   return new DidRateLimiter({
-    windowMs: intEnv(`${prefix}_WINDOW_MS`, 60_000),
+    windowMs: intEnv(`${prefix}_WINDOW_MS`, windowMsDefault),
     max: intEnv(`${prefix}_MAX`, maxDefault),
   });
 }

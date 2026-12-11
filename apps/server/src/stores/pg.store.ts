@@ -13,6 +13,7 @@ import {
   TRANSITION_HORIZON_SEC,
 } from "@beaconsgg/protocol-types";
 import type { Pool } from "pg";
+import { inTransaction } from "./pg-transaction";
 
 const DEFAULT_MAX_NONCES = 50_000;
 
@@ -115,9 +116,7 @@ export class PgStore implements Store {
   }
 
   async commit(mutations: Mutation[]): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
+    await inTransaction(this.pool, async (client) => {
       let touchedNonces = false;
       for (const m of mutations) {
         if (m.kind === "putRoom") {
@@ -152,20 +151,7 @@ export class PgStore implements Store {
           [this.maxNonces],
         );
       }
-      await client.query("COMMIT");
-      client.release();
-    } catch (err) {
-      // Roll back best-effort, then release the client AS FAILED (`release(err)`) so a connection
-      // broken mid-transaction is destroyed + evicted from the pool — not handed to the next commit in
-      // an aborted-transaction state. A plain `release()` in a `finally` would return it clean.
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        /* connection likely already broken; the failed release below discards it */
-      }
-      client.release(err instanceof Error ? err : new Error(String(err)));
-      throw err;
-    }
+    });
   }
 
   async roomsInCells(cells: string[]): Promise<Room[]> {

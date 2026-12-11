@@ -315,6 +315,9 @@ setting.
 - **`BEACON_MEDIA`** turns on the content-addressed media store. The store keeps files on the local
   disk (`fs`) or in S3 (`s3`), and `BEACON_MEDIA_CDN_URL` can serve them by redirect. Both compose
   files include MinIO, so the S3 path runs without cloud credentials.
+- **`BEACON_APPDATA`** turns on app data, a game's private saves for each player. The player's device
+  encrypts a save, so the operator can't read it. The [app data spec](spec/app-data.md) covers the
+  storage and the limits.
 - **`BEACON_GEOCODE`** turns on a cached reverse-geocode lookup. The default provider is Nominatim,
   and a busy server should host its own.
 - **`BEACON_PLACES`** turns on the server's own curated place dataset, as the [places
@@ -608,6 +611,7 @@ A backup is a folder and not an archive, because photos make a backup large:
 manifest.json              written last; a run that dies leaves the previous backup in place
 db/<timestamp>/*.copy.gz   gzipped COPY output of every table except schema_migrations and backup_runs
 media/<aa>/<hash>          the files the snapshot's media rows name; a second run uploads only new ones
+saves/<aa>/<id>            the players' saves that are in the bucket, still encrypted
 media-missing.txt          hashes of rows whose file was missing or corrupt, when any were
 identity.key               the server's recovery phrase, when included
 ```
@@ -637,8 +641,9 @@ photos early and again after the final backup. `admin.restore.inspect` reads the
 in a sentence why this server wouldn't restore it. The server refuses:
 
 - a schema newer than its own;
-- media over `BEACON_MEDIA_LIMIT_BYTES`;
-- a database over `BEACON_RESTORE_DATABASE_LIMIT_BYTES`, uncompressed and counted as it loads;
+- media and app data over `BEACON_MEDIA_LIMIT_BYTES`;
+- a database over `BEACON_RESTORE_DATABASE_LIMIT_BYTES`, uncompressed and counted as it loads. Saves
+  in the database count twice their size, because the dump writes their bytes as hex;
 - a backup of another server whose key the server can't take.
 
 `admin.restore.start` runs the restore:
@@ -651,6 +656,10 @@ in a sentence why this server wouldn't restore it. The server refuses:
 - The server replaces the database in one transaction. A failed load rolls back, and a retry starts
   from where this one began. An older backup loads at its own schema version and is migrated
   forward. Reads wait while the restore holds the tables, and so do health checks.
+- The players' cold saves go to this server's bucket, or into the database when it has none. A save
+  whose file the backup lost is dropped, and the player's device puts it back on its next sync. When
+  both servers use one bucket, give the new one [a prefix of its
+  own](spec/app-data.md#7-backup-and-restore).
 - The server drops `publicUrl`, `mediaCdnUrl` and a `mediaEnabled=false` setting. Those belong to
   the old machine. The lock comes from the backup: a backup taken locked restores locked.
 - The server then exits with status 75, so the server comes back with the restored state in memory.

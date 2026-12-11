@@ -10,84 +10,15 @@
  * asserts that flow's FAIL, its detail, and that the other flows still reported.
  *
  * Needs BEACON_TEST_DATABASE_URL (`pnpm test:db`), like the server suite. The server gets a
- * database of its own on that Postgres, `beacon_flows`, created here if missing: the server suite
- * truncates the tables of the database it is pointed at, and runs in parallel under turbo.
+ * database of its own on that Postgres, `beacon_flows` (`boot-server.ts`).
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { createRequire } from "node:module";
-import { createServer } from "node:net";
-import { dirname, join } from "node:path";
 import type { LiveConnect, WireFetch } from "@beaconsgg/client-sdk";
 import { buildProfile, createWallet, type Wallet } from "@beaconsgg/identity";
-import { Client } from "pg";
 import { io } from "socket.io-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FLOWS, runFlows, type Flow, type FlowReport, type FlowsOptions } from "../driver";
 import { main } from "../main";
-
-const FLOWS_DATABASE = "beacon_flows";
-
-function testDatabaseUrl(): string {
-  const url = process.env["BEACON_TEST_DATABASE_URL"];
-  if (!url) {
-    throw new Error(
-      "BEACON_TEST_DATABASE_URL is not set: the flows suite boots the server on Postgres (`pnpm test:db`)",
-    );
-  }
-  return url;
-}
-
-/** `beacon_flows` on the test Postgres, created on first use. Returns its URL. */
-async function flowsDatabaseUrl(): Promise<string> {
-  const admin = new URL(testDatabaseUrl());
-  const client = new Client({ connectionString: admin.toString() });
-  await client.connect();
-  try {
-    const exists = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [
-      FLOWS_DATABASE,
-    ]);
-    if (exists.rowCount === 0) await client.query(`CREATE DATABASE ${FLOWS_DATABASE}`);
-  } finally {
-    await client.end();
-  }
-  const url = new URL(admin.toString());
-  url.pathname = `/${FLOWS_DATABASE}`;
-  return url.toString();
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/** The built server, resolved through the workspace link (it has no exports map). */
-function serverMain(): string {
-  const require = createRequire(__filename);
-  return join(dirname(require.resolve("@beaconsgg/server-app/package.json")), "dist", "main.js");
-}
-
-async function waitForReady(origin: string, output: () => string, ms: number): Promise<void> {
-  const deadline = Date.now() + ms;
-  let last = "";
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${origin}/health/ready`);
-      if (res.ok) return;
-      last = `HTTP ${res.status}`;
-    } catch (err) {
-      last = err instanceof Error ? err.message : String(err);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`the server did not become ready within ${ms} ms (${last})\n${output()}`);
-}
+import { bootServer, freePort, type BootedServer } from "./boot-server";
 
 type WireRequest = Parameters<WireFetch>[1];
 type WireResponse = Awaited<ReturnType<WireFetch>>;
@@ -154,39 +85,15 @@ const validProfile = (wallet: Wallet, displayName: string) =>
   });
 
 describe("the five flows over the wire", () => {
-  let server: ChildProcess | undefined;
+  let server: BootedServer;
   let origin = "";
-  let output = "";
 
   beforeAll(async () => {
-    const databaseUrl = await flowsDatabaseUrl();
-    const port = await freePort();
-    origin = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [serverMain()], {
-      env: {
-        ...process.env,
-        BEACON_DATABASE_URL: databaseUrl,
-        PORT: String(port),
-        BEACON_HOST: `127.0.0.1:${port}`,
-        BEACON_PUBLIC_URL: origin,
-        BEACON_CORS_ORIGINS: "*",
-        // Every row below is one client address; the default write budget is for one player.
-        BEACON_WRITE_RATE_LIMIT_MAX: "100000",
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    server.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    server.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    await waitForReady(origin, () => output, 60_000);
+    server = await bootServer("beacon_flows");
+    origin = server.origin;
   });
 
-  afterAll(async () => {
-    if (!server || server.exitCode !== null) return;
-    await new Promise<void>((resolve) => {
-      server?.once("exit", () => resolve());
-      server?.kill("SIGTERM");
-    });
-  });
+  afterAll(() => server?.stop());
 
   /** A run against the booted server, with a short wait so a row that must time out does not take 15 s. */
   const run = (options: Partial<FlowsOptions> = {}): Promise<FlowReport[]> =>
@@ -211,7 +118,7 @@ describe("the five flows over the wire", () => {
     const failed = reports.filter((r) => !r.ok);
     expect(
       failed,
-      `${failed.map((r) => `${r.flow}: ${r.detail}`).join("\n")}\n--- driver\n${lines.join("\n")}\n--- server\n${output}`,
+      `${failed.map((r) => `${r.flow}: ${r.detail}`).join("\n")}\n--- driver\n${lines.join("\n")}\n--- server\n${server.output()}`,
     ).toEqual([]);
     expect(reports.map((r) => r.flow)).toEqual([...FLOWS]);
     // `ok` alone would also be what a run that never waited for the close reports.

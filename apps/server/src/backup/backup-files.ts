@@ -1,19 +1,62 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
+import { APP_DATA_BODY_TYPE } from "../app-data/app-data-bodies";
+import { blobKey, MEDIA_CACHE_CONTROL } from "../media/media-blob";
 import type { RunProgress } from "./backup-job";
 
 /**
- * Moving media files between a server's blob backend and a backup, whichever way round. Each file
- * is read whole so it can be hashed before it is written anywhere, which the 0.5 CPU tenant pays
- * for in memory, so both jobs share the same bounds.
+ * Moving files between a server's blob backend and a backup, whichever way round. Each file is read
+ * whole so it can be hashed before it is written anywhere, which the 0.5 CPU tenant pays for in
+ * memory, so both jobs share the same bounds.
  */
 
-/** One media row: what a file has to match. */
-export interface MediaRow {
+/** One file a row names, and what its bytes have to be. */
+export interface FileRow {
+  /** What the blob backend keeps it under: a photo's own hash, or the random id of a cold save. */
+  id: string;
   hash: string;
   size: number;
   type: string;
 }
+
+/** One kind of file a backup carries, and how the rows of its table name them. */
+export interface FileKind {
+  /** What a message calls it. */
+  what: string;
+  /** Its folder in the backup, under which a file has the key a blob backend gives it. */
+  folder: string;
+  /** The table with a row for each file, which has the file's `hash` and `size`. */
+  table: string;
+  /** The column with the file's id. NULL on a row without a file. */
+  idColumn: string;
+  /** The type of every file, when the table has no `type` column. */
+  type?: string;
+  /** What a backup's copy says to caches. */
+  cacheControl?: string;
+}
+export const MEDIA_FILES: FileKind = {
+  what: "media",
+  folder: "media/",
+  table: "media",
+  idColumn: "hash",
+  cacheControl: MEDIA_CACHE_CONTROL,
+};
+/**
+ * The bodies of cold saves (0034_app_data). Every other save is in the database's own files.
+ *
+ * Not the folder a server keeps them in (`APP_DATA_PREFIX`). A backup removes what it no longer
+ * names from its own folder, and written beside the media that would be the live saves.
+ */
+export const APP_DATA_FILES: FileKind = {
+  what: "app data",
+  folder: "saves/",
+  table: "app_data_saves",
+  idColumn: "object",
+  type: APP_DATA_BODY_TYPE,
+};
+
+/** Where a backup keeps one file. */
+export const backupPath = ({ folder }: FileKind, id: string): string => `${folder}${blobKey(id)}`;
 
 /** A slow link's floor for a whole-file write: past `mediaStallMs` plus this long, it has stalled. */
 const WRITE_FLOOR_BYTES_PER_MS = 64;
@@ -34,7 +77,7 @@ const FILE_ATTEMPTS = 3;
 const FILE_RETRY_MS = 500;
 
 /** Why a file is counted as missing: the only two reasons that do not fail a run. */
-export type MediaFault = "missing" | "corrupt";
+export type FileFault = "missing" | "corrupt";
 
 /** What reading and retrying a file needs. */
 export interface FileDeps {
@@ -43,7 +86,7 @@ export interface FileDeps {
 }
 
 /** Opens a file's bytes, or undefined when it is absent. */
-export type OpenFile = (hash: string, signal: AbortSignal) => Promise<Readable | undefined>;
+export type OpenFile = (id: string, signal: AbortSignal) => Promise<Readable | undefined>;
 
 /** `work` raced against `signal`, for a backend that does not honour it. A late result is released. */
 function untilAborted<T>(
@@ -99,9 +142,9 @@ function stallWatch(
 async function readVerified(
   deps: FileDeps,
   open: OpenFile,
-  row: MediaRow,
+  row: FileRow,
   signal: AbortSignal,
-): Promise<Buffer | MediaFault> {
+): Promise<Buffer | FileFault> {
   const watch = stallWatch(deps.mediaStallMs, signal, `no data for ${deps.mediaStallMs}ms`);
   const reading = watch.signal;
   let stream: Readable | undefined;
@@ -109,7 +152,7 @@ async function readVerified(
     stream?.destroy(reading.reason as Error);
   };
   try {
-    stream = await untilAborted(open(row.hash, reading), reading, (late) => {
+    stream = await untilAborted(open(row.id, reading), reading, (late) => {
       late?.destroy();
     });
     if (stream === undefined) return "missing";
@@ -203,11 +246,12 @@ export async function retrying<T>(
 /** {@link readVerified} with retries. */
 export function readFileVerified(
   deps: FileDeps,
+  { what }: FileKind,
   open: OpenFile,
-  row: MediaRow,
+  row: FileRow,
   signal: AbortSignal,
-): Promise<Buffer | MediaFault> {
-  return retrying(deps, `media ${row.hash} could not be read`, signal, () =>
+): Promise<Buffer | FileFault> {
+  return retrying(deps, `${what} ${row.id} could not be read`, signal, () =>
     readVerified(deps, open, row, signal),
   );
 }
@@ -217,9 +261,9 @@ export function readFileVerified(
  * one each stay under the budget. A file over the budget by itself still runs, on the one worker.
  */
 export async function forEachFile(
-  rows: readonly MediaRow[],
+  rows: readonly FileRow[],
   signal: AbortSignal,
-  copyOne: (row: MediaRow) => Promise<void>,
+  copyOne: (row: FileRow) => Promise<void>,
 ): Promise<void> {
   // By comparison, so one row with no usable size cannot poison the sum, and at least one worker
   // whenever there is work: a pool of none would finish `done` having copied nothing.
@@ -250,7 +294,7 @@ export async function forEachFile(
   if (failed) throw failed.reason;
 }
 
-/** How far a run reports having got; both jobs count files the same way. */
+/** How far a run reports having got. The `media` counters count every kind of file. */
 type FileProgress = Pick<RunProgress, "stats" | "tick" | "warn">;
 
 function fileDone(progress: FileProgress): void {
@@ -259,40 +303,46 @@ function fileDone(progress: FileProgress): void {
 }
 
 /** Count a file already at its destination. */
-export function fileSkipped(progress: FileProgress, row: MediaRow): void {
+export function fileSkipped(progress: FileProgress, row: FileRow): void {
   progress.stats.mediaSkipped += 1;
   progress.stats.mediaBytes += row.size;
   fileDone(progress);
 }
 
 /** Count a file that is not coming: a warning, never a failure. */
-export function fileMissing(progress: FileProgress, hash: string, why: string): void {
+export function fileMissing(
+  progress: FileProgress,
+  { what }: FileKind,
+  id: string,
+  why: string,
+): void {
   progress.stats.mediaMissing += 1;
-  progress.warn(`media ${hash}: ${why}`);
+  progress.warn(`${what} ${id}: ${why}`);
   fileDone(progress);
 }
 
 /** What differs between copying files out of a server and into one. */
 export interface CopySteps {
+  kind: FileKind;
   open: OpenFile;
-  store: (row: MediaRow, bytes: Buffer) => Promise<void>;
-  faultText: Record<MediaFault, string>;
+  store: (row: FileRow, bytes: Buffer) => Promise<void>;
+  faultText: Record<FileFault, string>;
   progress: FileProgress;
 }
 
-/** Read, verify and store each of `rows`; returns the hashes that were counted as missing. */
+/** Read, verify and store each of `rows`; returns the ids that were counted as missing. */
 export async function copyVerifiedFiles(
   deps: FileDeps,
-  rows: readonly MediaRow[],
-  { open, store, faultText, progress }: CopySteps,
+  rows: readonly FileRow[],
+  { kind, open, store, faultText, progress }: CopySteps,
   signal: AbortSignal,
 ): Promise<string[]> {
   const missing: string[] = [];
   await forEachFile(rows, signal, async (row) => {
-    const bytes = await readFileVerified(deps, open, row, signal);
+    const bytes = await readFileVerified(deps, kind, open, row, signal);
     if (typeof bytes === "string") {
-      fileMissing(progress, row.hash, faultText[bytes]);
-      missing.push(row.hash);
+      fileMissing(progress, kind, row.id, faultText[bytes]);
+      missing.push(row.id);
       return;
     }
     await store(row, bytes);

@@ -6,7 +6,9 @@
 import { acceptedMarkers } from "@beaconsgg/policy-engine";
 import {
   ACCESS_MARKER,
+  APP_DATA_CAPABILITY,
   gameSlugSchema,
+  MAX_APP_DATA_BYTES,
   MAX_GAME_SLUG_LEN,
   MAX_MAILBOX_BODY,
   NEWS_MARKER,
@@ -19,6 +21,9 @@ import { csv, isOn } from "./common/env";
 
 /** The longest `about` text a server keeps: a few screens of Markdown. */
 export const MAX_ABOUT_LENGTH = 8192;
+
+/** The most days a server can be told to keep app data nobody uses: 100 years. */
+export const MAX_APP_DATA_RETENTION_DAYS = 36_500;
 
 export interface ServerConfig {
   /** Listen port (1..65535). */
@@ -123,6 +128,26 @@ export interface ServerConfig {
    */
   reportRetentionSeconds: number;
 
+  /** App data enabled (`BEACON_APPDATA`); when off, the app data routes 404. */
+  appDataEnabled: boolean;
+  /**
+   * The largest save, bytes as stored (`BEACON_APPDATA_MAX_BYTES`, default 1 MiB; `413` over). At
+   * most the wire cap, `MAX_APP_DATA_BYTES` (4 MiB): a larger value fails boot.
+   */
+  appDataMaxBytes: number;
+  /** The total for one account over every game, bytes (`BEACON_APPDATA_ACCOUNT_BYTES`, default 4 MiB). */
+  appDataAccountBytes: number;
+  /**
+   * Days a save is kept after its last check, read or write (`BEACON_APPDATA_RETENTION_DAYS`,
+   * default 730). 0 keeps every save.
+   */
+  appDataRetentionDays: number;
+  /**
+   * The most bytes of hot saves in total (`BEACON_APPDATA_HOT_LIMIT_BYTES`; unset is no limit). Set
+   * by whoever hosts the server and deploy-time, as `mediaLimitBytes` is.
+   */
+  appDataHotLimitBytes?: number;
+
   /** Media capability enabled (`BEACON_MEDIA`); when off, the media routes 404. */
   mediaEnabled: boolean;
   /** Blob backend: `fs` | `s3` (`BEACON_MEDIA_BACKEND`); any other value stops the server at boot. */
@@ -141,10 +166,11 @@ export interface ServerConfig {
   /** Per-DID total storage quota, bytes (`BEACON_MEDIA_QUOTA_BYTES`, default 50 MiB; `413` over). */
   mediaQuotaBytes: number;
   /**
-   * The most media the server holds in total, bytes (`BEACON_MEDIA_LIMIT_BYTES`; unset is no limit).
-   * Every uploader and every server-side import together, so it is what bounds the bucket, where the
-   * per-DID quota only bounds one uploader. Set by whoever hosts the server and deploy-time: an
-   * admin op cannot raise it. An upload over it is a `413`; an import stops and counts what it left out.
+   * The most media and cold app data the server holds in total, bytes (`BEACON_MEDIA_LIMIT_BYTES`;
+   * unset is no limit). Every uploader and every server-side import together, so it is what bounds
+   * the bucket, where the per-DID quota only bounds one uploader. Set by whoever hosts the server and
+   * deploy-time: an admin op cannot raise it. An upload over it is a `413`; an import stops and counts
+   * what it left out.
    */
   mediaLimitBytes?: number;
   /**
@@ -559,6 +585,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
 
   const mailboxEnabled = isOn(env["BEACON_MAILBOX"]);
+  const appDataEnabled = isOn(env["BEACON_APPDATA"]);
   const mediaEnabled = isOn(env["BEACON_MEDIA"]);
   const geocodeEnabled = isOn(env["BEACON_GEOCODE"]);
   const placesEnabled = isOn(env["BEACON_PLACES"]);
@@ -594,6 +621,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       `Invalid BEACON_MAILBOX_MAX_BODY: ${mailboxMaxBody} (at most ${MAX_MAILBOX_BODY} bytes, the wire cap)`,
     );
   }
+  const appDataMaxBytes = intFromEnv(env, "BEACON_APPDATA_MAX_BYTES", 1024 * 1024);
+  if (appDataMaxBytes > MAX_APP_DATA_BYTES) {
+    throw new Error(
+      `Invalid BEACON_APPDATA_MAX_BYTES: ${appDataMaxBytes} (at most ${MAX_APP_DATA_BYTES} bytes, the wire cap)`,
+    );
+  }
   const config: ServerConfig = {
     port,
     host,
@@ -616,6 +649,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     capabilities: deriveCapabilities({
       mailboxEnabled,
       mediaEnabled,
+      appDataEnabled,
       geocodeEnabled,
       placesEnabled,
       placesContributionsEnabled: contributionsEnabled,
@@ -628,6 +662,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     mailboxSendMax: intFromEnv(env, "BEACON_MAILBOX_RATE_LIMIT_MAX", 60),
     mailboxSendWindowMs: intFromEnv(env, "BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS", 60_000),
     reportRetentionSeconds: intFromEnv(env, "BEACON_REPORT_RETENTION", 180 * 24 * 60 * 60),
+    appDataEnabled,
+    appDataMaxBytes,
+    appDataAccountBytes: intFromEnv(env, "BEACON_APPDATA_ACCOUNT_BYTES", 4 * 1024 * 1024),
+    // 0 is a real answer here: keep every save.
+    appDataRetentionDays: Math.min(
+      intFromEnv(env, "BEACON_APPDATA_RETENTION_DAYS", 730, 0),
+      MAX_APP_DATA_RETENTION_DAYS,
+    ),
     mediaEnabled,
     mediaBackend: mediaBackendFrom(env["BEACON_MEDIA_BACKEND"]),
     mediaDir: env["BEACON_MEDIA_DIR"]?.trim() || "beacon-media",
@@ -709,6 +751,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (s3Secret) config.mediaS3SecretAccessKey = s3Secret;
   const mediaLimitBytes = bytesLimitFromEnv(env, "BEACON_MEDIA_LIMIT_BYTES");
   if (mediaLimitBytes !== undefined) config.mediaLimitBytes = mediaLimitBytes;
+  const hotLimitBytes = bytesLimitFromEnv(env, "BEACON_APPDATA_HOT_LIMIT_BYTES");
+  if (hotLimitBytes !== undefined) config.appDataHotLimitBytes = hotLimitBytes;
   const restoreLimit = bytesLimitFromEnv(env, "BEACON_RESTORE_DATABASE_LIMIT_BYTES");
   if (restoreLimit !== undefined) config.restoreDatabaseLimitBytes = restoreLimit;
   const cdnUrl = env["BEACON_MEDIA_CDN_URL"]?.trim().replace(/\/+$/, ""); // strip trailing slash(es)
@@ -747,6 +791,7 @@ export type CapabilityInputs = Pick<
   ServerConfig,
   | "mailboxEnabled"
   | "mediaEnabled"
+  | "appDataEnabled"
   | "geocodeEnabled"
   | "placesEnabled"
   | "placesContributionsEnabled"
@@ -761,6 +806,7 @@ export function deriveCapabilities(c: CapabilityInputs): string[] {
   return [
     ...(c.mailboxEnabled ? ["mailbox"] : []),
     ...(c.mediaEnabled ? ["media"] : []),
+    ...(c.appDataEnabled ? [APP_DATA_CAPABILITY] : []),
     ...(c.geocodeEnabled ? ["geocode"] : []),
     ...(c.placesEnabled ? ["places"] : []),
     ...(c.placesContributionsEnabled ? ["places-proposals"] : []),

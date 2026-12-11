@@ -43,6 +43,11 @@ class RefusingController {
     throw new HttpException("not an object body", 418);
   }
 
+  @Get("later")
+  later(): never {
+    throw new HttpException({ ok: false, error: "rateLimited", retryAfter: 42 }, 429);
+  }
+
   @Get("room")
   room(): never {
     throw new HttpException({ ok: false, error: "unknownRoom" }, 404);
@@ -122,6 +127,16 @@ describe("UnderstandsFilter, through Nest", () => {
     const plain = await get("/plain");
     expect(plain.status).toBe(418);
     expect(await plain.json()).toEqual({ statusCode: 418, message: "not an object body" });
+  });
+});
+
+describe("a refusal that says when to come back, through Nest", () => {
+  it("carries the seconds in the Retry-After header too", async () => {
+    const res = await fetch(`${base}/later`);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("42");
+    expect(await res.json()).toEqual({ ok: false, error: "rateLimited", retryAfter: 42 });
+    expect((await fetch(`${base}/blocked`)).headers.has("retry-after")).toBe(false);
   });
 });
 

@@ -136,6 +136,51 @@ describe("ProfilesService (revocation registry)", () => {
     expect(blocked.get(account.did)).toBeUndefined();
   });
 
+  it("takes a blocked account's revocations, and nothing else of its profile", async () => {
+    const [account, phone, lost] = [createAccount(), createDevice(), createDevice()];
+    const devices = [phone, lost].map(({ did }) => ({
+      did,
+      auth: authorizeDevice(account, did, { issued: ISSUED }),
+    }));
+    const store = memoryProfiles();
+    const v1 = buildProfile(account, { version: 1, devices });
+    await new ProfilesService(testBlocklist(), store).publish(v1);
+    const blocked = new ProfilesService(testBlocklist([account.did]), store);
+    await blocked.onModuleInit();
+
+    const v2 = buildProfile(account, { version: 2, devices: [devices[0]!], revoked: [lost.did] });
+    expect(await blocked.publish(v2)).toEqual({ ok: false, error: "denied" });
+    expect(blocked.get(account.did)).toEqual(v1);
+    expect(blocked.isRevoked(account.did, lost.did)).toBe(true);
+    expect(blocked.isRevoked(account.did, phone.did)).toBe(false);
+
+    // Kept across a restart, and once the account is unblocked and publishes again.
+    const unblocked = new ProfilesService(testBlocklist(), store);
+    await unblocked.onModuleInit();
+    const v3 = buildProfile(account, { version: 3, devices: [] });
+    expect(await unblocked.publish(v3)).toMatchObject({ ok: true });
+    expect(unblocked.isRevoked(account.did, lost.did)).toBe(true);
+  });
+
+  it("keeps no revocation of a blocked account it holds nothing of", async () => {
+    const [account, lost, store] = [createAccount(), createDevice(), memoryProfiles()];
+    const blocked = new ProfilesService(testBlocklist([account.did]), store);
+    const profile = buildProfile(account, { version: 1, devices: [], revoked: [lost.did] });
+    expect(await blocked.publish(profile)).toEqual({ ok: false, error: "denied" });
+    expect(await store.all()).toEqual([]);
+  });
+
+  it("keeps a limited number of revoked devices, the newest of them", async () => {
+    const [account, lost, store] = [createAccount(), createDevice(), memoryProfiles()];
+    const old = Array.from({ length: 1024 }, (_, i) => `did:key:zOld${i}` as const);
+    await store.put({ id: account.did, version: 1, keptRevoked: old });
+    const blocked = new ProfilesService(testBlocklist([account.did]), store);
+    await blocked.onModuleInit();
+    const profile = buildProfile(account, { version: 2, devices: [], revoked: [lost.did] });
+    await blocked.publish(profile);
+    expect((await store.all())[0]?.keptRevoked).toEqual([lost.did, ...old.slice(0, 1023)]);
+  });
+
   it("persists revocation across a restart (a fresh service on the same store stays revoked)", async () => {
     // The store's own durability, JSONB included, is profile-store.test.ts; this is the service's
     // half: a fresh service rehydrates from whatever the store holds.

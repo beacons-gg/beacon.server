@@ -65,6 +65,13 @@ function refusedBy(reason: "invalid" | "stale", held: ProfileRecord | undefined)
     : { ok: false, error: "invalid" };
 }
 
+/** The most revoked devices kept apart from a profile, far over what one player has. */
+const MAX_KEPT_REVOKED = 1024;
+
+/** The devices that stay refused whatever the account publishes next: `added`, and those held. */
+const keepRevoked = (held: ProfileRecord | undefined, added: readonly DidKey[] = []): DidKey[] =>
+  [...new Set([...added, ...(held?.keptRevoked ?? [])])].slice(0, MAX_KEPT_REVOKED);
+
 /**
  * The published-profile registry (beacon.core `doc/spec/identity.md` §6) — what gives offline
  * revocation *teeth* online. It keeps the latest accepted profile per account, high-water by signed
@@ -125,11 +132,18 @@ export class ProfilesService implements OnModuleInit, DeviceRevocations {
       if (!accepted.ok) return refusedBy(accepted.reason, held);
       // `acceptProfile` is what makes the id cryptographic: until the doc's self-signature verifies,
       // `profile.id` is a claim anyone could put in a body, so a controller-level block check here
-      // would gate on nothing while looking like a control. Tested before either write, so a blocked
-      // account's publish takes no effect. It can no longer publish a revocation either, which is
-      // contained: every op from that account is refused by the same blocklist on this server, so a
-      // device it cannot revoke here can do nothing here.
-      if (this.blocklist.has(accepted.profile.id)) return { ok: false, error: "denied" };
+      // would gate on nothing while looking like a control.
+      //
+      // A blocked account's profile is not taken, but the devices it revokes are. The owner can
+      // still read and delete their saves here (`SignedRequestGate.verifyOwner`), and a stolen
+      // device must not. Without a record there are no saves, and nothing to keep it on.
+      if (this.blocklist.has(accepted.profile.id)) {
+        const { revoked = [] } = accepted.profile;
+        if (held && revoked.some((device) => !this.isRevoked(held.id, device))) {
+          await this.write({ ...held, keptRevoked: keepRevoked(held, revoked) });
+        }
+        return { ok: false, error: "denied" };
+      }
       await this.write({
         id: accepted.profile.id,
         profile: accepted.profile,
@@ -163,8 +177,7 @@ export class ProfilesService implements OnModuleInit, DeviceRevocations {
       const { id, version } = accepted.removal;
       // The same removal again (a retry) holds nothing new to write.
       if (held && !held.profile && held.version === version) return { ok: true, id, version };
-      const revoked = [...(held?.keptRevoked ?? []), ...(held?.profile?.revoked ?? [])];
-      await this.write({ id, version, keptRevoked: [...new Set(revoked)] });
+      await this.write({ id, version, keptRevoked: keepRevoked(held, held?.profile?.revoked) });
       return { ok: true, id, version };
     });
   }
@@ -186,6 +199,13 @@ export class ProfilesService implements OnModuleInit, DeviceRevocations {
    */
   get(account: DidKey): ProfileDoc | undefined {
     return this.records.get(account)?.profile;
+  }
+
+  /** Whether this server holds a profile of `account`, or the record that the player removed it. */
+  standing(account: DidKey): "held" | "removed" | "unknown" {
+    const record = this.records.get(account);
+    if (!record) return "unknown";
+    return record.profile ? "held" : "removed";
   }
 
   /** Every account with a profile on this server, removed ones left out: `admin.access.admitAll`. */

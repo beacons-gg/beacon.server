@@ -29,6 +29,19 @@ describe("DidRateLimiter — the window", () => {
   });
 });
 
+describe("DidRateLimiter: when a key has budget again", () => {
+  it("names the end of the window once the budget is spent, and charges nothing", () => {
+    const l = limiter(2);
+    expect(l.blockedUntil("a", 0)).toBeUndefined();
+    l.check("a", 5);
+    expect(l.blockedUntil("a", 6)).toBeUndefined();
+    expect(l.check("a", 6)).toBe(true);
+    expect(l.blockedUntil("a", 7)).toBe(5 + WINDOW);
+    expect(l.blockedUntil("b", 7)).toBeUndefined();
+    expect(l.blockedUntil("a", 5 + WINDOW)).toBeUndefined();
+  });
+});
+
 describe("DidRateLimiter — the prune is bounded to one sweep per window", () => {
   it("does not scan below the threshold, so a small map keeps every key", () => {
     const l = limiter();
@@ -86,5 +99,12 @@ describe("envLimiter", () => {
     } finally {
       delete process.env["BEACON_TEST_RATE_LIMIT_MAX"];
     }
+  });
+
+  it("takes a window other than a minute as its default", () => {
+    const l = envLimiter("BEACON_TEST_RATE_LIMIT", 1, 3 * WINDOW);
+    expect(l.check("a", 0)).toBe(true);
+    expect(l.check("a", 3 * WINDOW - 1)).toBe(false);
+    expect(l.check("a", 3 * WINDOW)).toBe(true);
   });
 });

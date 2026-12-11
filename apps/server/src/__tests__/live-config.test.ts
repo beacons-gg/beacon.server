@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { appDataConfigFrom } from "../app-data/app-data.service";
 import { DidRateLimiter } from "../common/did-rate-limit";
 import { gamesPolicyFrom } from "../common/game-gate";
 import { OutboundHttp, OutboundLimiter, type FetchImpl } from "../common/outbound-http";
@@ -252,10 +253,10 @@ describe("mediaMaxBytes is bounded by what the boot body parser can accept (runt
 });
 
 /**
- * The seven `*ConfigFrom` functions are where the round could silently regress: they used to copy
+ * The `*ConfigFrom` functions are where the round could silently regress: they used to copy
  * values into plain objects, and a future edit that "simplifies" an accessor back to a value would
  * re-freeze that service with every test still passing. So the mechanism is asserted directly,
- * across all seven at once, and then one behavioural case each.
+ * across all of them at once, and then one behavioural case each.
  */
 describe("every service config slice reads through rather than copying", () => {
   it("exposes every field as an accessor, in every config slice", async () => {
@@ -263,6 +264,7 @@ describe("every service config slice reads through rather than copying", () => {
     const slices = {
       mailbox: mailboxConfigFrom(config),
       media: mediaConfigFrom(config),
+      appData: appDataConfigFrom(config),
       places: placesConfigFrom(config),
       geocode: geocodeConfigFrom(config),
       snapshot: snapshotConfigFrom(config),
@@ -286,6 +288,7 @@ describe("every service config slice reads through rather than copying", () => {
     const { config, settings } = await liveOver(baseline());
     const mailbox = mailboxConfigFrom(config);
     const media = mediaConfigFrom(config);
+    const appData = appDataConfigFrom(config);
     const places = placesConfigFrom(config);
     const geocode = geocodeConfigFrom(config);
     const snapshot = snapshotConfigFrom(config);
@@ -294,6 +297,7 @@ describe("every service config slice reads through rather than copying", () => {
 
     await settings.set("mailboxTtlSeconds", 99, ADMIN);
     await settings.set("mediaQuotaBytes", 12_345, ADMIN);
+    await settings.set("appDataRetentionDays", 30, ADMIN);
     await settings.set("placesQueryPageSize", 7, ADMIN);
     await settings.set("geocodePrecision", 5, ADMIN);
     await settings.set("placesContribExportEnabled", true, ADMIN);
@@ -301,6 +305,7 @@ describe("every service config slice reads through rather than copying", () => {
 
     expect(mailbox.ttlSeconds).toBe(99);
     expect(media.quotaBytes).toBe(12_345);
+    expect(appData.retentionDays).toBe(30);
     expect(places.pageSize).toBe(7);
     expect(geocode.precision).toBe(5);
     expect(contributions.maxPending).toBe(3);
@@ -331,7 +336,7 @@ describe("every service config slice reads through rather than copying", () => {
  * this round could half-land: the config goes live, the object built from it stays frozen, and every
  * test still passes because nothing looked past the config object.
  *
- * **The 41-key sweep above cannot catch this**, and it is worth being explicit about why: it sets a
+ * **The sweep over every key above cannot catch this**, and it is worth being explicit about why: it sets a
  * key and then asserts on `config[key]`, which is the accessor it is testing. It can never fail for
  * a key whose *consumer* copied the value, because it never asks the consumer. `mediaCdnUrl` shipped
  * exactly that way — reported as set by the view, and pinned to the boot value inside the blob store

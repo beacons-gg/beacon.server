@@ -9,11 +9,13 @@ import { NonceService } from "../common/nonce.service";
 import { MediaController } from "../media/media.controller";
 import { FsMediaBlobStore, S3MediaBlobStore, createMediaBlob } from "../media/media-blob";
 import { type MediaConfig, MediaService, STORAGE_FULL } from "../media/media.service";
+import { StorageLimit } from "../media/storage-limit";
 import type { DidKey } from "@beaconsgg/protocol-types";
 import { testConfig } from "./test-config";
-import { memoryMedia, memoryNonces } from "./memory-stores";
+import { MemoryAppDataStore, memoryMedia, memoryNonces } from "./memory-stores";
 import {
   memoryBlobStore,
+  NO_LIMIT,
   rejectedWith,
   signedEnv,
   testBlocklistFromEnv,
@@ -71,11 +73,13 @@ function setup(
   revokedDevices: string[] = [],
   admitted: string[] = [],
   admins: string[] = [],
+  limitBytes?: number,
 ) {
   const store = memoryMedia();
   const dir = mkdtempSync(join(tmpdir(), "beacon-media-"));
   const blob = new FsMediaBlobStore(dir);
-  const service = new MediaService(store, blob, { ...BASE, ...overrides });
+  const storage = new StorageLimit(limitBytes, store, new MemoryAppDataStore());
+  const service = new MediaService(store, blob, { ...BASE, ...overrides }, storage);
   const nonce = new NonceService(memoryNonces(), { retentionMs: 10 * 60_000, writeLocked: false });
   const controller = new MediaController(
     service,
@@ -214,7 +218,7 @@ describe("MediaController", () => {
   });
 
   it("enforces the server's storage limit across every uploader (413); held content still dedupes", async () => {
-    const { controller } = setup({ limitBytes: CLEAN_PNG.length * 2 });
+    const { controller } = setup({}, [], [], [], CLEAN_PNG.length * 2);
     const alice = createWallet();
     const bob = createWallet();
     const second = Buffer.concat([CLEAN_PNG, Buffer.from([0])]);
@@ -276,7 +280,14 @@ describe("MediaController", () => {
     const dir = mkdtempSync(join(tmpdir(), "beacon-media-"));
     const blob = new FsMediaBlobStore(dir);
     let ms = Date.parse("2026-07-12T00:00:00.000Z");
-    const service = new MediaService(store, blob, BASE, containsPrivacyMetadata, () => ms);
+    const service = new MediaService(
+      store,
+      blob,
+      BASE,
+      NO_LIMIT,
+      containsPrivacyMetadata,
+      () => ms,
+    );
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const alice = createWallet();
     const hash = sha256Base64url(CLEAN_PNG);
@@ -442,17 +453,37 @@ describe("containsPrivacyMetadata (detector)", () => {
   });
 });
 
-describe("BEACON_MEDIA_LIMIT_BYTES", () => {
+describe.each([
+  ["BEACON_MEDIA_LIMIT_BYTES", "mediaLimitBytes"],
+  ["BEACON_APPDATA_HOT_LIMIT_BYTES", "appDataHotLimitBytes"],
+] as const)("%s", (name, field) => {
   it("is no limit unset or empty, a whole number of bytes when set, and fails boot when malformed", () => {
-    expect(testConfig().mediaLimitBytes).toBeUndefined();
-    expect(testConfig({ BEACON_MEDIA_LIMIT_BYTES: "" }).mediaLimitBytes).toBeUndefined();
-    expect(testConfig({ BEACON_MEDIA_LIMIT_BYTES: "500000000" }).mediaLimitBytes).toBe(500_000_000);
+    expect(testConfig()[field]).toBeUndefined();
+    expect(testConfig({ [name]: "" })[field]).toBeUndefined();
+    expect(testConfig({ [name]: "500000000" })[field]).toBe(500_000_000);
     // A typo must not quietly become a server with no limit.
     for (const bad of ["500MB", "5e8", "-1", "1.5"]) {
-      expect(() => testConfig({ BEACON_MEDIA_LIMIT_BYTES: bad })).toThrow(
-        /BEACON_MEDIA_LIMIT_BYTES/,
-      );
+      expect(() => testConfig({ [name]: bad })).toThrow(new RegExp(name));
     }
+  });
+});
+
+describe("StorageLimit", () => {
+  const media = memoryMedia();
+  let cold = 60;
+  const room = (limit?: number): Promise<number> =>
+    new StorageLimit(limit, media, { tierBytes: () => Promise.resolve(cold) }).room();
+
+  it("gives what media and cold app data leave of the limit they share", async () => {
+    expect(await room(100)).toBe(40);
+    cold = 0;
+    expect(await room(100)).toBe(100);
+    cold = 130; // a limit lowered under what is there
+    expect(await room(100)).toBe(-30);
+  });
+
+  it("has no end without a limit", async () => {
+    expect(await room()).toBe(Infinity);
   });
 });
 
@@ -467,7 +498,7 @@ describe("MediaService.ingestTrusted", () => {
   beforeEach(() => {
     const memory = memoryBlobStore();
     blobs = memory.blobs;
-    svc = new MediaService(memoryMedia(), memory.blob, cfg);
+    svc = new MediaService(memoryMedia(), memory.blob, cfg, NO_LIMIT);
   });
 
   it("stores clean server bytes content-addressed and dedupes; returns hash + <hash>@host", async () => {
@@ -488,7 +519,9 @@ describe("MediaService.ingestTrusted", () => {
 
   it("answers storageFull for new bytes past the limit, and still answers bytes already held", async () => {
     const memory = memoryBlobStore();
-    const limited = new MediaService(memoryMedia(), memory.blob, { ...cfg, limitBytes: 25 });
+    const media = memoryMedia();
+    const storage = new StorageLimit(25, media, new MemoryAppDataStore());
+    const limited = new MediaService(media, memory.blob, cfg, storage);
     const first = Buffer.alloc(20, 1);
     expect(await limited.ingestTrusted(OWNER, first, "image/webp")).toMatchObject({
       hash: sha256Base64url(first),

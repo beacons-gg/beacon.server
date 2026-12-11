@@ -11,6 +11,7 @@ import { SignedRequestGate } from "../common/signed-request-gate";
 import { DidBudgets } from "../common/did-budgets";
 import { NonceService } from "../common/nonce.service";
 import type { MediaBlobStore } from "../media/media-blob";
+import type { StorageRoom } from "../media/storage-limit";
 import { PlacesAdminService } from "../places/admin.service";
 import { AtlasSurveys } from "../places/atlas-survey";
 import { AtlasStaging } from "../places/atlas-staging";
@@ -53,6 +54,9 @@ export async function rejectedWith(fn: () => unknown): Promise<HttpException> {
   }
   throw new Error("expected the call to reject");
 }
+
+/** A server with no storage limit. */
+export const NO_LIMIT: StorageRoom = { room: () => Promise.resolve(Infinity) };
 
 /** A map-backed {@link MediaBlobStore} double — shared by every suite that fakes the byte backend. */
 export function memoryBlobStore(): { blob: MediaBlobStore; blobs: Map<string, Buffer> } {

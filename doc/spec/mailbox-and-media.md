@@ -318,7 +318,8 @@ for every upload, set `BEACON_MEDIA_TYPES` to image types only.
 ### 5.6 Quotas and retention
 
 - Each uploader has a total storage quota (`BEACON_MEDIA_QUOTA_BYTES`) and an upload budget, both
-  keyed on the verified DID. `BEACON_MEDIA_LIMIT_BYTES` caps the whole store.
+  keyed on the verified DID. `BEACON_MEDIA_LIMIT_BYTES` caps the whole store. The cold saves of
+  [app data](app-data.md) count toward the same limit.
 - An allowlist of types and a size limit bound every object.
 - A blocked uploader gets `403`.
 - **The server never deletes media on a timer.** The host can't tell cheaply whether an item still
@@ -349,30 +350,30 @@ take away the operator's ability to moderate it.
 
 ## 7. Settings
 
-| Setting                               | Default                                      | Meaning                                                            |
-| ------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
-| `BEACON_MAILBOX`                      | `off`                                        | turns the mailbox on                                               |
-| `BEACON_MAILBOX_TTL`                  | `604800` (7 days)                            | the message lifetime in seconds                                    |
-| `BEACON_MAILBOX_MAX_BODY`             | `256`                                        | the largest body in bytes, at most 4096                            |
-| `BEACON_MAILBOX_RATE_LIMIT_MAX`       | `60`                                         | sends per DID per window                                           |
-| `BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS` | `60000`                                      | the send window                                                    |
-| `BEACON_MEDIA`                        | `off`                                        | turns media on                                                     |
-| `BEACON_MEDIA_MAX_BYTES`              | `5242880` (5 MiB)                            | the largest object; also sizes the JSON body limit for every route |
-| `BEACON_MEDIA_TYPES`                  | `image/jpeg,image/png,image/webp,audio/mpeg` | the allowed MIME types                                             |
-| `BEACON_MEDIA_QUOTA_BYTES`            | `52428800` (50 MiB)                          | the storage quota per DID                                          |
-| `BEACON_MEDIA_LIMIT_BYTES`            | none                                         | the whole store's limit, set at deploy time                        |
-| `BEACON_MEDIA_RATE_LIMIT_MAX`         | `60`                                         | uploads per DID per window                                         |
-| `BEACON_MEDIA_RATE_LIMIT_WINDOW_MS`   | `60000`                                      | the upload window                                                  |
-| `BEACON_MEDIA_BACKEND`                | `fs`                                         | `fs` or `s3`                                                       |
-| `BEACON_MEDIA_DIR`                    | `beacon-media`                               | the `fs` backend's directory                                       |
-| `BEACON_MEDIA_S3_ENDPOINT`            | none                                         | the S3-compatible endpoint                                         |
-| `BEACON_MEDIA_S3_REGION`              | `auto`                                       | the region                                                         |
-| `BEACON_MEDIA_S3_BUCKET`              | none                                         | the bucket, required for `s3`                                      |
-| `BEACON_MEDIA_S3_ACCESS_KEY_ID`       | none                                         | the access key id, required for `s3`                               |
-| `BEACON_MEDIA_S3_SECRET_ACCESS_KEY`   | none                                         | the secret key, required for `s3`                                  |
-| `BEACON_MEDIA_S3_FORCE_PATH_STYLE`    | `false`                                      | path-style addressing, for MinIO and some providers                |
-| `BEACON_MEDIA_S3_PREFIX`              | none                                         | a key prefix inside the bucket                                     |
-| `BEACON_MEDIA_CDN_URL`                | none                                         | a public CDN base; set, a fetch redirects there                    |
+| Setting                               | Default                                      | Meaning                                                             |
+| ------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
+| `BEACON_MAILBOX`                      | `off`                                        | turns the mailbox on                                                |
+| `BEACON_MAILBOX_TTL`                  | `604800` (7 days)                            | the message lifetime in seconds                                     |
+| `BEACON_MAILBOX_MAX_BODY`             | `256`                                        | the largest body in bytes, at most 4096                             |
+| `BEACON_MAILBOX_RATE_LIMIT_MAX`       | `60`                                         | sends per DID per window                                            |
+| `BEACON_MAILBOX_RATE_LIMIT_WINDOW_MS` | `60000`                                      | the send window                                                     |
+| `BEACON_MEDIA`                        | `off`                                        | turns media on                                                      |
+| `BEACON_MEDIA_MAX_BYTES`              | `5242880` (5 MiB)                            | the largest object; also sizes the JSON body limit for every route  |
+| `BEACON_MEDIA_TYPES`                  | `image/jpeg,image/png,image/webp,audio/mpeg` | the allowed MIME types                                              |
+| `BEACON_MEDIA_QUOTA_BYTES`            | `52428800` (50 MiB)                          | the storage quota per DID                                           |
+| `BEACON_MEDIA_LIMIT_BYTES`            | none                                         | the limit for the whole store and cold app data, set at deploy time |
+| `BEACON_MEDIA_RATE_LIMIT_MAX`         | `60`                                         | uploads per DID per window                                          |
+| `BEACON_MEDIA_RATE_LIMIT_WINDOW_MS`   | `60000`                                      | the upload window                                                   |
+| `BEACON_MEDIA_BACKEND`                | `fs`                                         | `fs` or `s3`                                                        |
+| `BEACON_MEDIA_DIR`                    | `beacon-media`                               | the `fs` backend's directory                                        |
+| `BEACON_MEDIA_S3_ENDPOINT`            | none                                         | the S3-compatible endpoint                                          |
+| `BEACON_MEDIA_S3_REGION`              | `auto`                                       | the region                                                          |
+| `BEACON_MEDIA_S3_BUCKET`              | none                                         | the bucket, required for `s3`                                       |
+| `BEACON_MEDIA_S3_ACCESS_KEY_ID`       | none                                         | the access key id, required for `s3`                                |
+| `BEACON_MEDIA_S3_SECRET_ACCESS_KEY`   | none                                         | the secret key, required for `s3`                                   |
+| `BEACON_MEDIA_S3_FORCE_PATH_STYLE`    | `false`                                      | path-style addressing, for MinIO and some providers                 |
+| `BEACON_MEDIA_S3_PREFIX`              | none                                         | a key prefix inside the bucket                                      |
+| `BEACON_MEDIA_CDN_URL`                | none                                         | a public CDN base; set, a fetch redirects there                     |
 
 The [runtime settings](runtime-settings.md) spec says which of these an operator can change without
 a redeploy.

@@ -31,8 +31,10 @@ import { NonceService } from "../common/nonce.service";
 import { S3MediaBlobStore } from "../media/media-blob";
 import { runtimeSettingsFrom } from "../settings/registry";
 import { SettingsService } from "../settings/settings.service";
+import { PgAppDataStore } from "../stores/app-data.pg.store";
 import { migrate } from "../stores/pg.migrations";
 import { PgSettingsStore } from "../stores/settings.pg.store";
+import { objectId, saveRecord } from "./app-data-rows";
 import { FakeS3 } from "./fake-s3";
 import { memoryNonces } from "./memory-stores";
 import { testDatabaseUrl } from "./pg-twin";
@@ -65,6 +67,7 @@ describe("backup", () => {
   let clock: ReturnType<typeof makeClock>;
   let slept: number[];
   let blobStore: ReturnType<typeof memoryBlobStore>;
+  let saveStore: ReturnType<typeof memoryBlobStore>;
   const services: BackupService[] = [];
 
   beforeAll(async () => {
@@ -95,6 +98,7 @@ describe("backup", () => {
     clock = makeClock("2026-11-08T12:00:00.000Z");
     slept = [];
     blobStore = memoryBlobStore();
+    saveStore = memoryBlobStore();
     target = {
       endpoint,
       region: "us-east-1",
@@ -141,6 +145,7 @@ describe("backup", () => {
     const svc = new BackupService(over.runStore ?? runs, {
       connections: over.connections ?? pool,
       blobs: blobStore.blob,
+      appDataBucket: saveStore.blob,
       settings,
       identity: {
         account: { did: ADMIN },
@@ -756,6 +761,88 @@ describe("backup", () => {
     });
   });
 
+  describe("app data", () => {
+    /** A cold save in the bucket, in place of what the player saved before. */
+    async function plantSave(object: string, body: Buffer): Promise<void> {
+      saveStore.blobs.set(object, body);
+      const record = saveRecord(ADMIN, "replays", body, object);
+      await new PgAppDataStore(pool).put(record, null, 64);
+    }
+    const saveKey = (object: string): string => keyOf(`saves/${object.slice(0, 2)}/${object}`);
+
+    it("writes a cold save's body as a file, and a hot one's with the database", async () => {
+      const [hot, cold] = [randomBytes(100), randomBytes(3000)];
+      await new PgAppDataStore(pool).put(saveRecord(ADMIN, "main", hot), hot, 64);
+      await plantSave(objectId("o1"), cold);
+      await plantFile(randomBytes(10));
+
+      const run = await runBackupOn(service(await settingsWith()));
+
+      const m = manifest();
+      expect(m.appData).toEqual({ count: 1, bytes: 3000, missing: 0 });
+      expect(m.media).toEqual({ count: 1, bytes: 10, missing: 0 });
+      expect(copyRows(m, "app_data_saves")).toHaveLength(2);
+      expect(copyRows(m, "app_data_bodies").map((r) => r[3])).toEqual([
+        `\\\\x${hot.toString("hex")}`,
+      ]);
+      const file = s3.objects.get(saveKey(objectId("o1")));
+      expect(file?.body.equals(cold)).toBe(true);
+      expect(file?.cacheControl).toBeUndefined();
+      expect(run.stats).toMatchObject({ mediaTotal: 2, mediaDone: 2, mediaBytes: 3010 });
+    });
+
+    it("copies a file once, and removes the file of a save that was replaced since", async () => {
+      await plantSave(objectId("o1"), randomBytes(50));
+      const svc = service(await settingsWith());
+      await runBackupOn(svc);
+      clock.advanceSeconds(60);
+      expect((await runBackupOn(svc)).stats).toMatchObject({ mediaSkipped: 1 });
+
+      await plantSave(objectId("o2"), randomBytes(60));
+      clock.advanceSeconds(60);
+      await runBackupOn(svc);
+      expect(s3.objects.has(saveKey(objectId("o2")))).toBe(true);
+      expect(s3.objects.has(saveKey(objectId("o1")))).toBe(false);
+    });
+
+    it("keeps the replaced file while the manifest that names it is the newest", async () => {
+      await plantSave(objectId("o1"), randomBytes(50));
+      const svc = service(await settingsWith());
+      await runBackupOn(svc);
+      await plantSave(objectId("o2"), randomBytes(60));
+      clock.advanceSeconds(60);
+      s3.refuseWrite = (key) => key.endsWith("manifest.json");
+      expect((await runBackupOn(svc)).status).toBe("failed");
+      expect(s3.objects.has(saveKey(objectId("o1")))).toBe(true);
+    });
+
+    it("counts a body that is gone from the bucket as missing, and finishes", async () => {
+      await plantSave(objectId("o1"), randomBytes(50));
+      saveStore.blobs.clear();
+      const run = await runBackupOn(service(await settingsWith()));
+      expect(run.status).toBe("done");
+      expect(run.warnings?.[0]).toBe(
+        `app data ${objectId("o1")}: file is missing from this server`,
+      );
+      expect(manifest().appData).toEqual({ count: 1, bytes: 50, missing: 1 });
+    });
+
+    it("says that files are in use from the start of a run to its end", async () => {
+      await plantSave(objectId("o1"), randomBytes(50));
+      const svc = service(await settingsWith());
+      const during: boolean[] = [];
+      const read = saveStore.blob.read;
+      saveStore.blob.read = (id) => {
+        during.push(svc.running);
+        return read(id);
+      };
+      expect(svc.running).toBe(false);
+      await runBackupOn(svc);
+      expect(during).toEqual([true]);
+      expect(svc.running).toBe(false);
+    });
+  });
+
   describe("identity", () => {
     it("writes the phrase when asked", async () => {
       await runBackupOn(service(await settingsWith()), true);
@@ -1133,6 +1220,7 @@ describe("backup", () => {
       const svc = new BackupService(runs, {
         connections: pool,
         blobs: blobStore.blob,
+        appDataBucket: null,
         settings,
         identity: { account: { did: ADMIN }, recoveryPhrase: () => Promise.resolve(PHRASE) },
         config: { host: "backup.test", version: "1.2.3" },

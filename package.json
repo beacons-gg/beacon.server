@@ -20,6 +20,7 @@
         "beacon.core/doc/core-compatibility.md",
         "beacon.core/doc/game-author.md",
         "beacon.core/doc/release-runbook.md",
+        "beacon.core/doc/spec/app-data.md",
         "beacon.core/doc/spec/discovery.md",
         "beacon.core/doc/spec/identity.md",
         "beacon.core/doc/spec/item-properties.md",

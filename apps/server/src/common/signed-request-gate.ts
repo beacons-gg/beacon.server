@@ -72,6 +72,8 @@ export type SignedRequestCheck =
  * failure code (`429` for the rate windows, `413` for the media byte quota). Both stay at their
  * call sites. `doc/spec/room-operation.md` §5 has the order a room op sees.
  *
+ * The one exception to the block is {@link verifyOwner}, for a player's own private data.
+ *
  * **Requests, not writes.** A revoked device may not *read* its owner's mailbox either — that is a
  * stolen phone reading their messages — so signed reads go through this too. That is the opposite
  * of the app gate's rule next door, and deliberately: an app-denied player still owns their pending
@@ -96,6 +98,14 @@ export class SignedRequestGate {
    * split, and for the same reason, as `GameGate`'s `admits` / `assertAdmits`.
    */
   check(body: unknown, op: string | readonly string[]): SignedRequestCheck {
+    return this.decide(body, op, { refuseBlocked: true });
+  }
+
+  private decide(
+    body: unknown,
+    op: string | readonly string[],
+    { refuseBlocked }: { refuseBlocked: boolean },
+  ): SignedRequestCheck {
     const req = verifySignedRequest(body, op);
     if (!req.ok) return req;
 
@@ -103,7 +113,7 @@ export class SignedRequestGate {
     // consult is a Map read against an Ed25519 verify that has already happened), but so a blocked
     // actor learns nothing about the account's device state, which is the only difference the two
     // refusals have on the wire.
-    if (this.blocklist.has(req.actor)) {
+    if (refuseBlocked && this.blocklist.has(req.actor)) {
       return {
         ok: false,
         status: HttpStatus.FORBIDDEN,
@@ -138,7 +148,19 @@ export class SignedRequestGate {
 
   /** The HTTP form, for the signed **routes** — {@link check}, with a refusal thrown as its status. */
   verify(body: unknown, op: string | readonly string[]): { actor: DidKey; env: OpEnvelope } {
-    const req = this.check(body, op);
+    return this.admitted(this.check(body, op));
+  }
+
+  /**
+   * {@link verify} without the block: for a player reading or deleting private data of their own,
+   * which the operator's block doesn't take from them (beacon.core `doc/spec/app-data.md` §4.3). A
+   * revoked device is still refused, since it is not the player.
+   */
+  verifyOwner(body: unknown, op: string | readonly string[]): { actor: DidKey; env: OpEnvelope } {
+    return this.admitted(this.decide(body, op, { refuseBlocked: false }));
+  }
+
+  private admitted(req: SignedRequestCheck): { actor: DidKey; env: OpEnvelope } {
     if (!req.ok) {
       const { status: _status, ...body } = req;
       throw new HttpException(body, req.status);

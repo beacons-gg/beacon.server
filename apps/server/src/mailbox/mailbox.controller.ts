@@ -1,7 +1,6 @@
 import { type DidKey, type OpEnvelope, mailboxBodyBytes } from "@beaconsgg/protocol-types";
 import { Body, Controller, HttpException, HttpStatus, Post, UseGuards } from "@nestjs/common";
-import { notFound, parseParams, replayConflict } from "../common/capability-http";
-import { nonceKey } from "../stores/nonce-store";
+import { notFound, parseParams } from "../common/capability-http";
 import { GameGate } from "../common/game-gate";
 import { SignedRequestGate } from "../common/signed-request-gate";
 import { NonceService } from "../common/nonce.service";
@@ -75,17 +74,13 @@ export class MailboxController {
   async fetch(@Body() body: unknown): Promise<{ ok: true; messages: unknown[] }> {
     const route = SIGNED_ROUTES["mailbox/fetch"];
     const signed = this.verify(body, route.op);
+    const { actor, env } = signed;
     // A read, so not admission; but a box is read per game, so it needs one.
-    this.games.requireGame(signed.env.game);
+    this.games.requireGame(env.game);
+    const { game } = env;
     // The params are empty, and parsed strictly like every other signed read's.
-    parseParams(route.params, signed.env.params);
-    // A read has no idempotent result to replay, so a re-used read nonce is rejected — a captured
-    // fetch envelope can't be replayed to re-read the box. Legit retries use a fresh nonce. The
-    // nonce is spent only once the read succeeds, so a fault leaves the same request retryable.
-    const key = nonceKey(signed);
-    if (await this.nonce.check(key)) replayConflict();
-    const messages = await this.mailbox.fetch(signed.actor, signed.env.game);
-    await this.nonce.remember(key, "");
+    parseParams(route.params, env.params);
+    const messages = await this.nonce.readOnce(signed, () => this.mailbox.fetch(actor, game));
     return { ok: true, messages };
   }
 

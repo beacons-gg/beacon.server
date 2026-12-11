@@ -127,6 +127,23 @@ describe("SignedRequestGate — the two universal consults", () => {
     expect(asked).toBe(0);
   });
 
+  it("lets a blocked player at their own data, but still refuses a revoked device", async () => {
+    const wallet = createWallet();
+    let revoked = false;
+    const gate = new SignedRequestGate(
+      testBlocklist([wallet.account.did]),
+      { isRevoked: () => revoked },
+      testMemberList(),
+    );
+    expect(gate.verifyOwner(env(wallet), "mailbox.send").actor).toBe(wallet.account.did);
+    await rejectedWith(() => gate.verify(env(wallet), "mailbox.send"));
+    await rejectedWith(() => gate.verifyOwner(env(wallet), "media.put"));
+    revoked = true;
+    const err = await rejectedWith(() => gate.verifyOwner(env(wallet), "mailbox.send"));
+    expect(err.getStatus()).toBe(HttpStatus.FORBIDDEN);
+    expect(err.getResponse()).toMatchObject({ error: "deviceRevoked" });
+  });
+
   it("re-asks every request, so re-authorizing a device restores it without a fresh envelope", async () => {
     // The consult is per request and never memoized under the nonce, matching every other consult
     // on this surface. An owner who recovers a phone they revoked gets it working again on the next

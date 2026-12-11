@@ -5,6 +5,7 @@ import { createGunzip } from "node:zlib";
 import { accountFromMnemonic } from "@beaconsgg/identity";
 import {
   backupManifestReadSchema,
+  MAX_APP_DATA_BYTES,
   type BackupManifest,
   type BackupRun,
 } from "@beaconsgg/protocol-types";
@@ -12,11 +13,13 @@ import type { PoolClient } from "pg";
 import { from as copyFrom } from "pg-copy-streams";
 import { HOST_RE } from "../config";
 import { encryptMnemonic, MIN_PASSPHRASE_LEN } from "../identity/key-provider";
-import { blobKey, type MediaBlobStore } from "../media/media-blob";
+import { newObject } from "../app-data/app-data-bodies";
+import type { MediaBlobStore } from "../media/media-blob";
 import { runMigrations } from "../migrations/runner";
 import type { SettingsService } from "../settings/settings.service";
 import type { BackupRunStore } from "../stores/backup-run-store";
 import { updateBackupRun } from "../stores/backup-run.pg.store";
+import { columnsOf } from "../stores/pg-columns";
 import { readRestoredIdentity, writeRestoredIdentity } from "../stores/restored-identity";
 import { putSetting } from "../stores/settings.pg.store";
 import { PgInTransactionMigrationExecutor } from "../stores/pg.migrations";
@@ -29,15 +32,19 @@ import {
   type BackupTableShape,
 } from "./backup-db";
 import {
+  APP_DATA_FILES,
+  backupPath,
   consumeListing,
   copyVerifiedFiles,
   fileMissing,
   fileSkipped,
+  MEDIA_FILES,
   retrying,
   withStallLimit,
   type FileDeps,
-  type MediaFault,
-  type MediaRow,
+  type FileFault,
+  type FileKind,
+  type FileRow,
 } from "./backup-files";
 import { MANIFEST_FORMAT, safeRunError, settleLock, type RunProgress } from "./backup-job";
 import type { BackupBucket } from "./backup-target";
@@ -49,9 +56,19 @@ const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 const MAX_KEY_BYTES = 4 * 1024;
 
 /** The tables that mean a server is already in use. */
-const PLAYER_DATA_TABLES = ["rooms", "profiles", "media", "mailbox", "place_sources"];
+const PLAYER_DATA_TABLES = [
+  "rooms",
+  "profiles",
+  "media",
+  "mailbox",
+  "place_sources",
+  "app_data_saves",
+];
 
-/** A content hash: SHA-256 as unpadded base64url, the only thing a backup row may name as a file. */
+/**
+ * A content hash: SHA-256 as unpadded base64url. The id of a cold save's file has the same shape,
+ * and nothing else may name a file in a backup's rows.
+ */
 const HASH_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** A backup that cannot be read: the operator's input, so a 400. */
@@ -136,8 +153,9 @@ export async function restoreRefusal(
     return `This backup's database is ${databaseBytes} bytes compressed, and this server may load ${databaseLimit}: contact whoever hosts it.`;
   }
   const limit = deps.config.mediaLimitBytes;
-  if (limit !== undefined && manifest.media.bytes > limit) {
-    return `This backup holds ${manifest.media.bytes} bytes of media and this server's limit is ${limit}: a move needs that much room.`;
+  const fileBytes = manifest.media.bytes + (manifest.appData?.bytes ?? 0);
+  if (limit !== undefined && fileBytes > limit) {
+    return `This backup holds ${fileBytes} bytes of media and app data, and this server's limit is ${limit}: a move needs that much room.`;
   }
   if (deps.placeRunActive()) {
     return "A place import is queued or running on this server: wait for it to finish or cancel it first.";
@@ -169,6 +187,8 @@ async function holdsPlayerData(client: PoolClient): Promise<boolean> {
 export interface RestoreJobDeps extends FileDeps {
   connections: DbConnections;
   blobs: Pick<MediaBlobStore, "put" | "list" | "delete">;
+  /** Where cold saves go, or null to load them into the database. */
+  appDataBucket: Pick<MediaBlobStore, "put" | "list"> | null;
   settings: Pick<SettingsService, "state" | "set">;
   identity: { account: { did: string } };
   /** `host` is the name this server runs as now: restored before, or its `BEACON_HOST`. */
@@ -179,8 +199,9 @@ export interface RestoreJobDeps extends FileDeps {
   migrationsDir?: string;
 }
 
-/** Undo COPY's text-format escapes for one field. */
-function unescapeCopyField(field: string): string {
+/** One field of COPY's text format with its escapes undone, or null for a NULL. */
+function copyField(field: string): string | null {
+  if (field === "\\N") return null;
   return field.replace(/\\([\\bfnrtv])/g, (_, c: string) => {
     const known: Record<string, string> = {
       "\\": "\\",
@@ -209,43 +230,56 @@ async function openBackupFile(bucket: BackupBucket, path: string): Promise<Reada
   return body;
 }
 
-/** A backup's `media` rows: those a file can be checked against, and the hashes of those it cannot. */
-interface BackupMedia {
-  rows: MediaRow[];
+/** The files a backup's rows name: those that can be checked, and the ids of those that cannot. */
+interface BackupFiles {
+  kind: FileKind;
+  rows: FileRow[];
   bad: string[];
+  /** The id each file gets on this server, by the id it has in the backup, when they differ. */
+  ids?: Map<string, string>;
 }
 
-/** The `media` rows from the backup's own copy file, by the manifest's column list. */
-async function readMediaRows(
+/** Which files a table's rows name, from the backup's own copy file, by the manifest's columns. */
+async function readFileRows(
   bucket: BackupBucket,
   manifest: BackupManifest,
+  kind: FileKind,
   databaseLimit: number | undefined,
   signal: AbortSignal,
-): Promise<BackupMedia> {
-  const table = manifestTable(manifest, "media");
+): Promise<BackupFiles> {
+  const table = manifestTable(manifest, kind.table);
   const at = (column: string): number => {
     const index = table.columns.indexOf(column);
-    if (index < 0) throw new Error(`the manifest's media table has no ${column} column`);
+    if (index < 0) throw new Error(`the manifest's ${kind.table} table has no ${column} column`);
     return index;
   };
-  const [hashAt, sizeAt, typeAt] = [at("hash"), at("size"), at("type")];
+  const [idAt, hashAt, sizeAt] = [at(kind.idColumn), at("hash"), at("size")];
+  const typeAt = kind.type === undefined ? at("type") : -1;
 
-  const rows: MediaRow[] = [];
+  const rows: FileRow[] = [];
   const bad: string[] = [];
   let rest = "";
+  // Copied, not sliced: a slice of a line keeps the whole decompressed chunk alive with it, and
+  // a library's worth of these would hold the file in memory until the run ends.
+  const flat = (text: string): string => Buffer.from(text, "latin1").toString("latin1");
   const addLine = (line: string): void => {
     if (line === "") return;
     const fields = line.split("\t");
-    const hash = unescapeCopyField(fields[hashAt] ?? "");
+    const id = copyField(fields[idAt] ?? "");
+    if (id === null) return;
+    const hash = copyField(fields[hashAt] ?? "") ?? "";
     const size = Number(fields[sizeAt]);
     // A backup is outside this server's control, and a row names a path and sizes a buffer.
-    if (HASH_RE.test(hash) && /^\d+$/.test(fields[sizeAt] ?? "") && Number.isSafeInteger(size)) {
-      // Copied, not sliced: a slice of a line keeps the whole decompressed chunk alive with it, and
-      // a library's worth of these would hold the file in memory until the run ends.
-      const flat = Buffer.from(hash, "latin1").toString("latin1");
-      rows.push({ hash: flat, size, type: unescapeCopyField(fields[typeAt] ?? "") });
+    if (
+      HASH_RE.test(id) &&
+      HASH_RE.test(hash) &&
+      /^\d+$/.test(fields[sizeAt] ?? "") &&
+      Number.isSafeInteger(size)
+    ) {
+      const type = kind.type ?? copyField(fields[typeAt] ?? "") ?? "";
+      rows.push({ id: flat(id), hash: flat(hash), size, type });
     } else {
-      bad.push(hash);
+      bad.push(id);
     }
   };
   // The same ceiling as the load, here first: this pass holds what it reads in memory.
@@ -265,38 +299,35 @@ async function readMediaRows(
     },
     { signal },
   );
-  return { rows, bad };
+  return { kind, rows, bad };
 }
 
-const RESTORE_FAULT_TEXT: Record<MediaFault, string> = {
+const RESTORE_FAULT_TEXT: Record<FileFault, string> = {
   missing: "file is missing from this backup",
   corrupt: "file does not match its hash",
 };
 
 /**
- * Copy into this server's blob backend every file the backup's rows name, so photos removed by
- * moderation do not come back. Straight to `put`, never `MediaService`: its quotas and checks could
- * refuse an old photo, and an import would change the owner.
+ * Copy into one of this server's blob backends every file the backup's rows name, so photos removed
+ * by moderation do not come back. Straight to `put`, never `MediaService`: its quotas and checks
+ * could refuse an old photo, and an import would change the owner. Returns the ids it could not copy.
  */
 async function copyFiles(
   deps: RestoreJobDeps,
   bucket: BackupBucket,
-  { rows, bad }: BackupMedia,
+  blobs: Pick<MediaBlobStore, "put" | "list">,
+  { kind, rows, ids }: BackupFiles,
   progress: RunProgress,
   signal: AbortSignal,
-): Promise<void> {
-  progress.stats.mediaTotal = rows.length + bad.length;
-  progress.tick();
-
-  for (const hash of bad) fileMissing(progress, hash, "its row in the backup is not valid");
-
+): Promise<string[]> {
+  const idHere = (row: FileRow): string => ids?.get(row.id) ?? row.id;
   // Listed once and matched off, so a second pass, which runs while the server is locked, asks the
   // backend about nothing it already holds. A retried listing only finds fewer rows left to match.
-  const pending = new Map(rows.map((row) => [row.hash, row]));
-  await retrying(deps, "this server's media could not be listed", signal, () =>
+  const pending = new Map(rows.map((row) => [idHere(row), row]));
+  await retrying(deps, `this server's ${kind.what} could not be listed`, signal, () =>
     consumeListing(
       deps,
-      (s) => deps.blobs.list(s),
+      (s) => blobs.list(s),
       ({ hash, size }) => {
         const row = pending.get(hash);
         if (row?.size !== size) return;
@@ -307,25 +338,64 @@ async function copyFiles(
     ),
   );
 
-  await copyVerifiedFiles(
+  return copyVerifiedFiles(
     deps,
     [...pending.values()],
     {
-      open: (hash, s) => bucket.read(`media/${blobKey(hash)}`, s),
+      kind,
+      open: (id, s) => bucket.read(backupPath(kind, id), s),
       store: (row, bytes) =>
-        retrying(deps, `media ${row.hash} could not be stored`, signal, () =>
-          withStallLimit(
-            deps,
-            signal,
-            (s) => deps.blobs.put(row.hash, bytes, row.type, s),
-            row.size,
-          ),
+        retrying(deps, `${kind.what} ${row.id} could not be stored`, signal, () =>
+          withStallLimit(deps, signal, (s) => blobs.put(idHere(row), bytes, row.type, s), row.size),
         ),
       faultText: RESTORE_FAULT_TEXT,
       progress,
     },
     signal,
   );
+}
+
+/**
+ * Choose the object each cold save gets in this server's bucket. Never the one the backup names: the
+ * server that made the backup may use the same bucket, and then each would delete objects the other
+ * still uses. A body this server holds already keeps its object, so a second restore copies only
+ * what is new.
+ *
+ * The new ids are listed as unused before any file is copied, as a write does, so a restore that
+ * fails or is never repeated leaves no file behind that nothing knows of. They are listed with the
+ * hash of their body, so the next restore takes up where a failed one stopped.
+ */
+async function assignObjects(
+  deps: RestoreJobDeps,
+  { rows }: BackupFiles,
+  signal: AbortSignal,
+): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (rows.length === 0) return ids;
+  await withRunClient(deps.connections, signal, async (client) => {
+    const res = await client.query<{ hash: string; object: string }>(
+      "SELECT hash, object FROM app_data_garbage WHERE hash IS NOT NULL " +
+        "UNION SELECT hash, object FROM app_data_saves WHERE object IS NOT NULL",
+    );
+    const held = new Map<string, string[]>();
+    for (const { hash, object } of res.rows) held.set(hash, [...(held.get(hash) ?? []), object]);
+    const added: [object: string, hash: string][] = [];
+    for (const { id, hash } of rows) {
+      // Taken off the list, since two saves with the same bytes still need an object each.
+      let object = held.get(hash)?.pop();
+      if (object === undefined) {
+        object = newObject();
+        added.push([object, hash]);
+      }
+      ids.set(id, object);
+    }
+    await client.query(
+      "INSERT INTO app_data_garbage (object, hash, listed_at) " +
+        "SELECT added.*, $3 FROM unnest($1::text[], $2::text[]) AS added",
+      [...columnsOf(added, 2), new Date(deps.now()).toISOString()],
+    );
+  });
+  return ids;
 }
 
 /** Every manifest table and column must exist here: the manifest is input, and names reach SQL. */
@@ -434,6 +504,91 @@ async function dropInvalidMediaRows(client: PoolClient): Promise<void> {
 }
 
 /**
+ * Put the restored saves and their bodies together. `files.ids` has the files this run copied.
+ *
+ * On a server with no bucket the cold bodies are loaded here, from the backup and into the database.
+ * That makes the outage longer, and such a server is a small one.
+ */
+async function settleAppData(
+  client: PoolClient,
+  deps: RestoreJobDeps,
+  bucket: BackupBucket,
+  files: BackupFiles,
+  progress: RunProgress,
+  signal: AbortSignal,
+): Promise<void> {
+  if (deps.appDataBucket === null) {
+    const { kind } = files;
+    // One statement at a time, since the files arrive side by side and share this connection.
+    let last: Promise<unknown> = Promise.resolve();
+    await copyVerifiedFiles(
+      deps,
+      files.rows,
+      {
+        kind,
+        open: (id, s) => bucket.read(backupPath(kind, id), s),
+        store: async (row, bytes) => {
+          last = last.then(() =>
+            client.query(
+              "INSERT INTO app_data_bodies (account, game, name, body) " +
+                "SELECT account, game, name, $2 FROM app_data_saves WHERE object = $1 " +
+                "ON CONFLICT DO NOTHING",
+              [row.id, bytes],
+            ),
+          );
+          await last;
+        },
+        faultText: RESTORE_FAULT_TEXT,
+        // Only this transaction may write the run's row now, so nothing here reports progress.
+        progress: {
+          stats: progress.stats,
+          warn: (message) => progress.warn(message),
+          tick: () => undefined,
+        },
+      },
+      signal,
+    );
+  }
+  // From the backup's objects to this server's. A save whose file was not copied is left with none,
+  // and so is every save on a server with no bucket.
+  await client.query(
+    "UPDATE app_data_saves s SET object = o.object FROM app_data_saves b " +
+      "LEFT JOIN unnest($1::text[], $2::text[]) AS o (backup_id, object) " +
+      "ON o.backup_id = b.object WHERE b.object IS NOT NULL " +
+      "AND (b.account, b.game, b.name) = (s.account, s.game, s.name)",
+    columnsOf([...(files.ids ?? [])], 2),
+  );
+  // A save whose body isn't here has to go: a device puts it back, but only once the server stops
+  // saying that it holds it. This also drops any row no server could have written, as for media. Two
+  // saves on one object are such rows, since deleting one save would take the other's body with it.
+  await client.query(
+    `DELETE FROM app_data_saves s WHERE NOT (CASE
+       WHEN s.hash IS NULL THEN s.size = 0 AND s.object IS NULL
+       WHEN s.size NOT BETWEEN 1 AND ${MAX_APP_DATA_BYTES} THEN false
+       WHEN s.object IS NOT NULL THEN s.tier = 'cold' AND s.object ~ '${HASH_RE.source}'
+         AND (SELECT COUNT(*) FROM app_data_saves o WHERE o.object = s.object) = 1
+       ELSE EXISTS (SELECT 1 FROM app_data_bodies b
+         WHERE (b.account, b.game, b.name) = (s.account, s.game, s.name)
+           AND octet_length(b.body) = s.size
+           AND rtrim(translate(encode(sha256(b.body), 'base64'), '+/', '-_'), '=') = s.hash)
+     END)`,
+  );
+  await client.query(
+    `DELETE FROM app_data_bodies b WHERE NOT EXISTS (SELECT 1 FROM app_data_saves s
+       WHERE (s.account, s.game, s.name) = (b.account, b.game, b.name)
+         AND s.hash IS NOT NULL AND s.object IS NULL)`,
+  );
+  // What this server had in its bucket and no restored save uses, for the hourly pass to delete. Not
+  // the backup's own list: those objects are another server's to delete, or were never here.
+  await client.query("DELETE FROM app_data_garbage");
+  await client.query(
+    "INSERT INTO app_data_garbage (object, listed_at) SELECT object, $1 FROM app_data_before b " +
+      "WHERE NOT EXISTS (SELECT 1 FROM app_data_saves s WHERE s.object = b.object)",
+    [new Date(deps.now()).toISOString()],
+  );
+}
+
+/**
  * Take the schema down to the backup's version: keep the job log aside in a temp table, drop every
  * table, and migrate up to `version`. All inside the load's transaction, so a failure here or later
  * rolls the whole thing back and the retry starts from where this one did.
@@ -465,6 +620,7 @@ async function loadDatabase(
   run: BackupRun,
   manifest: BackupManifest,
   sealedKey: string | undefined,
+  saves: BackupFiles,
   progress: RunProgress,
   signal: AbortSignal,
 ): Promise<string[]> {
@@ -477,6 +633,10 @@ async function loadDatabase(
 
     // Read before anything changes: what this server held, so a re-restore can drop what is gone.
     await client.query("CREATE TEMP TABLE media_before ON COMMIT DROP AS SELECT hash FROM media");
+    await client.query(
+      "CREATE TEMP TABLE app_data_before ON COMMIT DROP AS SELECT object FROM app_data_garbage " +
+        "UNION SELECT object FROM app_data_saves WHERE object IS NOT NULL",
+    );
     // The nonces still inside the signing window stay. The backup's log replaces this one, and
     // losing them would forget this very start and reopen replay until they would have expired.
     await client.query(
@@ -513,6 +673,8 @@ async function loadDatabase(
       // After the forward run, so each table is back at the shape its rows were kept from.
       await client.query("INSERT INTO backup_runs SELECT * FROM backup_runs_keep");
     }
+    // After the migrations, so the tables are the ones this code knows.
+    await settleAppData(client, deps, bucket, saves, progress, runSignal);
     const restoredAt = new Date(deps.now()).toISOString();
     await writeRestoredIdentity(
       client,
@@ -612,14 +774,15 @@ export async function runRestore(
   signal: AbortSignal,
 ): Promise<void> {
   // Before the lock and before any copy: the manifest's own figure is only what the backup claims.
-  const media = await readMediaRows(
-    bucket,
-    manifest,
-    deps.config.restoreDatabaseLimitBytes,
-    signal,
-  );
+  const rowsOf = (kind: FileKind): Promise<BackupFiles> =>
+    readFileRows(bucket, manifest, kind, deps.config.restoreDatabaseLimitBytes, signal);
+  const media = await rowsOf(MEDIA_FILES);
+  // A backup from before app data has no such table.
+  const saves: BackupFiles = manifest.tables.some((table) => table.name === APP_DATA_FILES.table)
+    ? await rowsOf(APP_DATA_FILES)
+    : { kind: APP_DATA_FILES, rows: [], bad: [] };
   const limit = deps.config.mediaLimitBytes;
-  const bytes = media.rows.reduce((sum, row) => sum + row.size, 0);
+  const bytes = [...media.rows, ...saves.rows].reduce((sum, row) => sum + row.size, 0);
   if (limit !== undefined && bytes > limit) {
     throw new RestoreRefusedError(
       `This backup's files come to ${bytes} bytes and this server's limit is ${limit}: a move needs that much room.`,
@@ -630,7 +793,17 @@ export async function runRestore(
   // Through the settings service, so the lock is durable: a crash anywhere below stays locked.
   await deps.settings.set("writeLocked", true, run.requestedBy);
 
-  await copyFiles(deps, bucket, media, progress, signal);
+  progress.stats.mediaTotal = [media, saves].reduce((n, f) => n + f.rows.length + f.bad.length, 0);
+  progress.tick();
+  for (const { kind, bad } of [media, saves]) {
+    for (const id of bad) fileMissing(progress, kind, id, "its row in the backup is not valid");
+  }
+  await copyFiles(deps, bucket, deps.blobs, media, progress, signal);
+  if (deps.appDataBucket !== null) {
+    saves.ids = await assignObjects(deps, saves, signal);
+    const lost = await copyFiles(deps, bucket, deps.appDataBucket, saves, progress, signal);
+    for (const id of lost) saves.ids.delete(id);
+  }
 
   // A fresh lock needs its moment, as a backup's does: writes in flight must land before the load.
   // An admin can lift it meanwhile (the settings ops answer while locked), and the load would then
@@ -644,6 +817,6 @@ export async function runRestore(
   }
   // Nothing may write the row from here but the transaction, which also holds its table.
   await progress.settled();
-  const stale = await loadDatabase(deps, bucket, run, manifest, sealedKey, progress, signal);
+  const stale = await loadDatabase(deps, bucket, run, manifest, sealedKey, saves, progress, signal);
   await removeStaleFiles(deps, stale, progress, signal);
 }

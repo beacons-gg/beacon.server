@@ -17,10 +17,23 @@ import type {
   BackupRun,
   BlockEntry,
   DidKey,
+  AppDataTier,
   GeocodeResult,
   MailboxMessage,
 } from "@beaconsgg/protocol-types";
 import type { AccessStore } from "../stores/access-store";
+import type {
+  AppDataGame,
+  AppDataKey,
+  AppDataPlace,
+  AppDataRecord,
+  AppDataSaveRow,
+  AppDataStore,
+  AppDataTotals,
+  AppDataUsage,
+  StoredDeleteAll,
+  StoredReaders,
+} from "../stores/app-data-store";
 import type { BackupRunPatch, BackupRunStore } from "../stores/backup-run-store";
 import type { BlocklistStore } from "../stores/blocklist-store";
 import type { GeocodeCacheStore } from "../stores/geocode-cache-store";
@@ -479,5 +492,222 @@ export class MemoryBackupRunStore implements BackupRunStore {
       closed += 1;
     }
     return Promise.resolve(closed);
+  }
+}
+
+/** In-memory {@link AppDataStore}. */
+export class MemoryAppDataStore implements AppDataStore {
+  readonly saves = new Map<string, AppDataRecord>();
+  readonly bodies = new Map<string, Buffer>();
+  private readonly lists = new Map<string, StoredReaders & { account: DidKey }>();
+  private readonly deletions = new Map<DidKey, StoredDeleteAll>();
+  /** Object id to the time it was listed. */
+  private readonly listed = new Map<string, string>();
+
+  private id = ({ account, game, name }: AppDataKey): string => `${account} ${game} ${name}`;
+  private byName = (a: AppDataRecord, b: AppDataRecord): number => cmp(this.id(a), this.id(b));
+  private all = (): AppDataRecord[] => [...this.saves.values()];
+  private used = (): string[] => this.all().flatMap((r) => r.object ?? []);
+
+  read(account: DidKey, game: string): Promise<AppDataGame> {
+    const readers = this.lists.get(`${account} ${game}`);
+    const deletedAll = this.deletions.get(account);
+    return Promise.resolve({
+      records: this.all()
+        .filter((r) => r.account === account && r.game === game)
+        .sort(this.byName)
+        .map((r) => ({ ...r })),
+      ...(readers ? { readers: { list: readers.list, activeAt: readers.activeAt } } : {}),
+      ...(deletedAll ? { deletedAll: { ...deletedAll } } : {}),
+    });
+  }
+
+  usage(account: DidKey): Promise<AppDataUsage> {
+    const records = this.all().filter((r) => r.account === account);
+    const readerLists = [...this.lists.values()].filter((l) => l.account === account).length;
+    return Promise.resolve({
+      saves: records.filter((r) => r.hash !== null).length,
+      bytes: records.reduce((sum, r) => sum + r.size, 0),
+      readerLists,
+      known: records.length > 0 || readerLists > 0 || this.deletions.has(account),
+    });
+  }
+
+  body(key: AppDataKey): Promise<Buffer | undefined> {
+    return Promise.resolve(this.bodies.get(this.id(key)));
+  }
+
+  put(record: AppDataRecord, body: Buffer | null, keepDeletions: number): Promise<void> {
+    const id = this.id(record);
+    this.swapObject(this.saves.get(id)?.object ?? null, record.object, record.usedAt);
+    this.saves.set(id, { ...record });
+    this.replaceBody(id, body);
+    if (record.hash === null) {
+      this.all()
+        .filter((r) => r.account === record.account && r.hash === null)
+        .sort((a, b) => cmp(b.usedAt, a.usedAt) || this.byName(a, b))
+        .slice(keepDeletions)
+        .forEach((r) => this.saves.delete(this.id(r)));
+    }
+    return Promise.resolve();
+  }
+
+  move(from: AppDataSaveRow, to: AppDataPlace, body: Buffer | null, now: string): Promise<boolean> {
+    const held = this.asRead(from);
+    if (!held) return Promise.resolve(false);
+    Object.assign(held, to);
+    this.replaceBody(this.id(from), body);
+    this.swapObject(from.object, to.object, now);
+    return Promise.resolve(true);
+  }
+
+  remove(record: AppDataRecord, now: string): Promise<boolean> {
+    if (!this.asRead(record)) return Promise.resolve(false);
+    this.drop(record, now);
+    return Promise.resolve(true);
+  }
+
+  deleteAll(
+    account: DidKey,
+    stored: StoredDeleteAll,
+  ): Promise<{ saves: number; objects: string[] }> {
+    const records = this.all().filter((r) => r.account === account);
+    for (const record of records) this.drop(record, stored.activeAt);
+    this.deletions.set(account, { ...stored });
+    return Promise.resolve({
+      saves: records.filter((r) => r.hash !== null).length,
+      objects: records.flatMap((r) => r.object ?? []).sort(cmp),
+    });
+  }
+
+  putReaders(account: DidKey, game: string, readers: StoredReaders): Promise<void> {
+    this.lists.set(`${account} ${game}`, { ...readers, account });
+    return Promise.resolve();
+  }
+
+  touch(
+    account: DidKey,
+    game: string,
+    now: string,
+    { names, used }: { names?: readonly string[]; used?: boolean },
+  ): Promise<void> {
+    const list = this.lists.get(`${account} ${game}`);
+    if (list) list.activeAt = now;
+    const deletedAll = this.deletions.get(account);
+    if (deletedAll) deletedAll.activeAt = now;
+    for (const r of this.saves.values()) {
+      if (r.account !== account || r.game !== game) continue;
+      if (names && !names.includes(r.name)) continue;
+      r.activeAt = now;
+      if (used) r.usedAt = now;
+    }
+    return Promise.resolve();
+  }
+
+  totals(): Promise<AppDataTotals> {
+    const saves = this.all().filter((r) => r.hash !== null);
+    const bytes = (tier: string): number =>
+      saves.filter((r) => r.tier === tier).reduce((sum, r) => sum + r.size, 0);
+    return Promise.resolve({
+      saves: saves.length,
+      hotBytes: bytes("hot"),
+      coldBytes: bytes("cold"),
+    });
+  }
+
+  async tierBytes(tier: AppDataTier): Promise<number> {
+    const { hotBytes, coldBytes } = await this.totals();
+    return tier === "hot" ? hotBytes : coldBytes;
+  }
+
+  idle(limit: number, before?: string): Promise<AppDataSaveRow[]> {
+    return this.longestUnused(
+      (r) => r.tier === "hot" && (before === undefined || r.usedAt < before),
+      limit,
+    );
+  }
+
+  unplaced(limit: number): Promise<AppDataSaveRow[]> {
+    return this.longestUnused((r) => r.tier === "cold" && r.object === null, limit);
+  }
+
+  expire(before: string, limit: number, now: string): Promise<number> {
+    const due = this.all()
+      .filter((r) => r.activeAt < before)
+      .sort((a, b) => cmp(a.activeAt, b.activeAt))
+      .slice(0, limit);
+    for (const record of due) this.drop(record, now);
+    for (const [key, l] of this.lists) if (l.activeAt < before) this.lists.delete(key);
+    for (const [key, d] of this.deletions) if (d.activeAt < before) this.deletions.delete(key);
+    return Promise.resolve(due.length);
+  }
+
+  reserve(object: string, now: string): Promise<void> {
+    if (!this.listed.has(object)) this.listed.set(object, now);
+    return Promise.resolve();
+  }
+
+  objectsAfter(object: string, limit: number): Promise<string[]> {
+    const others = this.used()
+      .filter((other) => other !== object)
+      .sort(cmp);
+    const after = others.filter((other) => cmp(other, object) > 0);
+    const before = others.filter((other) => cmp(other, object) < 0);
+    return Promise.resolve([...after, ...before].slice(0, limit));
+  }
+
+  garbage(limit: number, before?: string): Promise<string[]> {
+    const used = new Set(this.used());
+    return Promise.resolve(
+      [...this.listed]
+        .filter(([object, at]) => !used.has(object) && (before === undefined || at < before))
+        .sort((a, b) => cmp(a[1], b[1]) || cmp(a[0], b[0]))
+        .slice(0, limit)
+        .map(([object]) => object),
+    );
+  }
+
+  forget(object: string): Promise<void> {
+    this.listed.delete(object);
+    return Promise.resolve();
+  }
+
+  /** The save as `record` read it, or undefined when it changed since. */
+  private asRead(record: AppDataSaveRow): AppDataRecord | undefined {
+    const held = this.saves.get(this.id(record));
+    return held?.recordHash === record.recordHash && held.object === record.object
+      ? held
+      : undefined;
+  }
+
+  private longestUnused(
+    keep: (r: AppDataRecord) => boolean,
+    limit: number,
+  ): Promise<AppDataSaveRow[]> {
+    return Promise.resolve(
+      this.all()
+        .filter((r) => r.hash !== null && keep(r))
+        .sort((a, b) => cmp(a.usedAt, b.usedAt) || this.byName(a, b))
+        .slice(0, limit)
+        .map(({ header: _, ...row }) => row),
+    );
+  }
+
+  private drop(record: AppDataRecord, now: string): void {
+    const id = this.id(record);
+    this.saves.delete(id);
+    this.bodies.delete(id);
+    this.swapObject(record.object, null, now);
+  }
+
+  private replaceBody(id: string, body: Buffer | null): void {
+    if (body === null) this.bodies.delete(id);
+    else this.bodies.set(id, body);
+  }
+
+  private swapObject(previous: string | null, next: string | null, now: string): void {
+    if (previous === next) return;
+    if (next !== null) this.listed.delete(next);
+    if (previous !== null) void this.reserve(previous, now);
   }
 }

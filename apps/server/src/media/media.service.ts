@@ -8,6 +8,7 @@ import type { ServerConfig } from "../config";
 import { liveView } from "../settings/live-config";
 import type { MediaCursor, MediaListPage, MediaListQuery, MediaStore } from "../stores/media-store";
 import type { BlobLocation, MediaBlobStore } from "./media-blob";
+import type { StorageRoom } from "./storage-limit";
 
 /** Default page size for the admin media list when a request omits `limit` (`doc/spec/admin-api.md` §3). */
 export const MEDIA_LIST_DEFAULT_LIMIT = 50;
@@ -29,8 +30,6 @@ export interface MediaConfig {
   maxBytes: number;
   types: string[]; // MIME allowlist
   quotaBytes: number; // per-DID total
-  /** `ServerConfig.mediaLimitBytes`. */
-  limitBytes?: number | undefined;
   rateMax: number;
   rateWindowMs: number;
   /** Whether the server is locked read-only (live): a fetch still answers, and stamps nothing. */
@@ -44,7 +43,6 @@ export function mediaConfigFrom(c: ServerConfig): MediaConfig {
     maxBytes: "mediaMaxBytes",
     types: "mediaTypes",
     quotaBytes: "mediaQuotaBytes",
-    limitBytes: "mediaLimitBytes",
     rateMax: "mediaRateMax",
     rateWindowMs: "mediaRateWindowMs",
     writeLocked: "writeLocked",
@@ -97,6 +95,7 @@ export class MediaService implements OnModuleDestroy {
     private readonly store: MediaStore,
     private readonly blob: MediaBlobStore,
     private readonly cfg: MediaConfig,
+    private readonly storage: StorageRoom,
     detect: MetadataDetector = containsPrivacyMetadata,
     now: () => number = () => Date.now(),
   ) {
@@ -229,20 +228,6 @@ export class MediaService implements OnModuleDestroy {
   }
 
   /**
-   * Whether `size` more bytes stay within the store's limit. Read from the store each time rather than
-   * counted here, so a removal frees room at once and two processes on one database agree; the scan
-   * stays small because the limit itself bounds the table. Not atomic: writes checked at the same
-   * moment may all pass, so the limit can be passed by what is in flight at once, each object at most
-   * `maxBytes`. A hoster's allowance tolerates that; a hard ceiling would need a lock per write.
-   */
-  private async fits(size: number): Promise<boolean> {
-    const limit = this.cfg.limitBytes;
-    if (limit === undefined) return true;
-    const { bytes } = await this.store.stats();
-    return bytes + size <= limit;
-  }
-
-  /**
    * Whether `hash` is an image this server can serve: `image` when its record says an `image/` type
    * and its blob is there, `notImage` for any other type, and `missing` without a record or a blob
    * (metadata without a blob is missing, as {@link get} treats it). Stamps no last access, so a
@@ -319,7 +304,7 @@ export class MediaService implements OnModuleDestroy {
     bytes: Buffer,
     owner: DidKey,
   ): Promise<boolean> {
-    if (!(await this.fits(bytes.length))) return false;
+    if (bytes.length > (await this.storage.room())) return false;
     await this.blob.put(hash, bytes, type);
     await this.store.put({
       hash,

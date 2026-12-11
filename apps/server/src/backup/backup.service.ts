@@ -271,6 +271,11 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /** Whether a backup or a restore is copying files, so nothing may delete one it still has to read. */
+  get running(): boolean {
+    return this.active !== undefined;
+  }
+
   getRun(id: string): Promise<BackupRun | undefined> {
     return this.runs.get(id);
   }

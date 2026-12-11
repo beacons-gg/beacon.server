@@ -116,6 +116,19 @@ export class NonceService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
+  /**
+   * Run a signed read once for its nonce. A read has no result to keep, so a captured request can't
+   * be replayed to read again, and a retry uses a fresh nonce. The nonce is spent only when the read
+   * succeeds, so a fault leaves the same request retryable.
+   */
+  async readOnce<T>(signed: SignedBy, read: () => Promise<T>): Promise<T> {
+    const key = nonceKey(signed);
+    if (await this.check(key)) replayConflict();
+    const result = await read();
+    await this.remember(key, "");
+    return result;
+  }
+
   private nowIso(): string {
     return new Date(this.now()).toISOString();
   }
