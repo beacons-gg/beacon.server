@@ -141,14 +141,8 @@ export class AppDataTiers {
 
   /** Start moving the saves unused for longest to the bucket, once the hot limit is nearly full. */
   evictIfFull(): void {
-    const limit = this.cfg.hotLimitBytes;
-    if (limit === undefined || !this.deps.bodies.hasBucket || this.evicting) return;
-    this.evicting = true;
-    this.inBackground("making room for hot saves", () =>
-      this.evict(limit).finally(() => {
-        this.evicting = false;
-      }),
-    );
+    if (this.cfg.hotLimitBytes === undefined || this.evicting) return;
+    this.inBackground("making room for hot saves", () => this.makeRoom());
   }
 
   /** Delete objects no save uses any more, without making the caller wait for the bucket. */
@@ -159,7 +153,9 @@ export class AppDataTiers {
 
   /**
    * The background pass: drop what nobody touched for the retention time, move idle saves to the
-   * bucket and delete the objects no save uses.
+   * bucket and delete the objects no save uses. The pass also makes room for hot saves, for a server
+   * that is over its limit after a restore, a lower limit or a move that failed: there no write
+   * fits, so none starts the work.
    */
   async sweep(): Promise<void> {
     if (this.paused()) return;
@@ -169,6 +165,7 @@ export class AppDataTiers {
     await this.moveAll((limit) => this.deps.store.unplaced(limit));
     const idleSince = new Date(this.deps.now() - IDLE_MS).toISOString();
     await this.moveAll((limit) => this.deps.store.idle(limit, idleSince));
+    await this.makeRoom();
     await this.deps.bodies.sweep(() => this.paused());
   }
 
@@ -184,13 +181,21 @@ export class AppDataTiers {
     return (await this.deps.store.tierBytes("hot")) + bytes <= limit * share;
   }
 
-  private async evict(limit: number): Promise<void> {
-    const hotBytes = await this.deps.store.tierBytes("hot");
-    if (hotBytes <= limit * EVICT_ABOVE) return;
-    await this.moveAll(
-      (batch) => this.deps.store.idle(batch),
-      (moved) => hotBytes - moved <= limit * EVICT_DOWN_TO,
-    );
+  /** Move the saves unused for longest to the bucket when the hot limit is nearly full. */
+  private async makeRoom(): Promise<void> {
+    const limit = this.cfg.hotLimitBytes;
+    if (limit === undefined || !this.deps.bodies.hasBucket || this.evicting) return;
+    this.evicting = true;
+    try {
+      const hotBytes = await this.deps.store.tierBytes("hot");
+      if (hotBytes <= limit * EVICT_ABOVE) return;
+      await this.moveAll(
+        (batch) => this.deps.store.idle(batch),
+        (moved) => hotBytes - moved <= limit * EVICT_DOWN_TO,
+      );
+    } finally {
+      this.evicting = false;
+    }
   }
 
   private async expire(): Promise<void> {

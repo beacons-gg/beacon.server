@@ -55,9 +55,9 @@ save and a server whose hot saves are near their limit. A `put` of a small body 
 
 **The hot limit.** `BEACON_APPDATA_HOT_LIMIT_BYTES` caps the hot saves of the whole server, for a host
 that pays for database space. Above 90% of the limit the server moves the saves unused for longest to
-the bucket until they are down to 80%. A small save that doesn't fit goes straight to the bucket. A
-server without a bucket has nowhere to move saves to, so a write over the limit is refused with
-`413 quotaExceeded`. Without the setting there is no limit.
+the bucket until they are down to 80%. A write starts that, and so does the hourly pass. A small save
+that doesn't fit goes straight to the bucket. A server without a bucket has nowhere to move saves to,
+so a write over the limit is refused with `413 quotaExceeded`. Without the setting there is no limit.
 
 ### 3.1 The bucket
 
