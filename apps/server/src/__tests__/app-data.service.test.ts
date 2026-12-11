@@ -695,6 +695,22 @@ describe("the limits of the whole server", () => {
     expect(cold).toEqual(["game-0", "game-1"]);
   });
 
+  it("makes room in the hourly pass on a server that is over its limit already", async () => {
+    h = appDataHarness({ config: { hotLimitBytes: kib(100) } });
+    for (let i = 0; i < 12; i += 1) {
+      await stored(`s${i}`, { game: `game-${i}`, size: kib(11) });
+      h.clock.advanceSeconds(1);
+    }
+    // Nothing hot fits any more, so no write starts the work.
+    expect((await h.save(wallet, { bytes: kib(1) })).save.tier).toBe("cold");
+    await h.service.idle();
+    expect((await h.store.totals()).hotBytes).toBe(kib(132));
+
+    await h.service.sweep();
+    expect((await h.store.totals()).hotBytes).toBe(kib(77));
+    expect((await h.save(wallet, { name: "two", bytes: kib(1) })).save.tier).toBe("hot");
+  });
+
   it("doesn't warm a save up when that would push others out", async () => {
     h = appDataHarness({ config: { hotLimitBytes: kib(100) } });
     await h.save(wallet, { bytes: kib(5) });
