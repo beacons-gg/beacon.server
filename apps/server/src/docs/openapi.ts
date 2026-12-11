@@ -434,8 +434,9 @@ const signedMalformed = (json: boolean): Refusals => ({
   "400":
     `${json ? "The body is not JSON, the envelope" : "The envelope"} or its params are ` +
     "malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this " +
-    "server does not know when those are the only problem. An `issuedAt` more than five minutes " +
-    "from the server's clock answers `clockSkew`.",
+    "server does not know when those are the only problem. A `host` that is another server answers " +
+    "`invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than " +
+    "five minutes from the server's clock answers `clockSkew`.",
 });
 
 /** What every signed route can be refused for, beside the 400. */
@@ -719,7 +720,7 @@ const appDataDoc = (doc: SignedDoc): SignedDoc => ({
   description: [optIn("BEACON_APPDATA"), doc.description].filter(Boolean).join(" "),
   refusal: "AppDataRefusal",
   refusals: {
-    "400": "The envelope's `host` is another server (`invalid`).",
+    "400": "The `host` in the params is another server (`invalid`).",
     ...APP_DATA_OFF,
     ...doc.refusals,
   },
@@ -1161,7 +1162,7 @@ function buildOpenApiDocument(
           ok: { description: "the save as stored", schema: ref("AppDataPutResult") },
           refusals: {
             "400":
-              "The envelope's `host` is another server, or the header or the body does not verify " +
+              "The `host` in the params is another server, or the header or the body does not verify " +
               "(`invalid`).",
             ...GAME_NOT_ADMITTED,
             "404":

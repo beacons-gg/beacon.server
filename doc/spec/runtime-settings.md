@@ -31,7 +31,7 @@ the split, and the compiler refuses a new field that nobody has classified.
 | Kind        | Count | Where the value lives                                            |
 | ----------- | ----- | ---------------------------------------------------------------- |
 | Runtime     | 47    | the `settings` table, with the environment as the default        |
-| Deploy-time | 38    | the environment only                                             |
+| Deploy-time | 39    | the environment only                                             |
 | Derived     | 1     | nowhere: `capabilities` is computed from the toggles and `games` |
 
 A stored copy of a derived field would be a second truth that goes stale when a toggle moves, so the
@@ -47,7 +47,7 @@ server computes `capabilities` on each read.
 | Media storage        | `mediaBackend`, `mediaDir` and the seven `mediaS3*` fields                                          | the backend is picked at boot, and the S3 credentials are secrets                            |
 | Hosting limits       | `mediaLimitBytes`, `appDataHotLimitBytes`, `restoreDatabaseLimitBytes` and `backupPrivateEndpoints` | whoever hosts the server sets these, and an admin op that could raise them would defeat them |
 | Paths                | `atlasStagingDir` and `atlasVolumesDir`                                                             | deploy paths; `atlasVolumesDir` also bounds which files an admin op may read                 |
-| Access control       | `admins`, `corsOrigins` and `trustProxy`                                                            | see §3.3                                                                                     |
+| Access control       | `admins`, `requireHost`, `corsOrigins` and `trustProxy`                                             | see §3.3                                                                                     |
 | Data shape           | `placesCellPrecision`                                                                               | see §3.4                                                                                     |
 | Boot-mounted         | `version`, `sourceUrl`, `docsEnabled`, `docsPath` and the five `home*` fields                       | the build's version, and routes mounted once at boot                                         |
 
@@ -91,12 +91,14 @@ exists, such as `gameSlugSchema` and `serverAccessLevelSchema`. Some schemas are
 
 ### 3.3 Access control stays in the environment
 
-`admins`, `corsOrigins` and `trustProxy` could be stored. Each stays in the environment because each
-is the control that protects the others:
+These four could be stored. Each stays in the environment because each is the control that protects
+the others:
 
 - **`admins`** is the bootstrap. An admin who could edit the allowlist could empty it and lock the
   operator out with no recovery short of editing the database. The blocklist never blocks an admin
   for the same reason.
+- **`requireHost`** decides whether an admin request has to name this server, which is part of the
+  gate every admin op passes.
 - **`corsOrigins`** decides which browser origins may call the server. An admin who could widen it
   to `*` would open the server to every browser.
 - **`trustProxy`** decides whether the client IP can be trusted. Set to `true`, it makes the IP the

@@ -57,9 +57,9 @@ Every admin route passes one gate, in this order:
 
 1. With no admins configured the route answers `404` `unknownRoute` as if absent. The gate does no
    signature work first.
-2. The shared signed-request gate checks the op name and the signature. The gate then checks
-   `issuedAt` freshness, the blocklist and device revocation. The
-   [mailbox and media](mailbox-and-media.md) spec describes this gate in §3.2.
+2. The shared signed-request gate runs. The [mailbox and media](mailbox-and-media.md) spec lists its
+   checks in §3.2. With `BEACON_REQUIRE_HOST` at `admin` or `all`, the gate also refuses a request
+   that names no server ([room operation](room-operation.md) §3.1).
 3. The verified actor must be on `BEACON_ADMINS`, or the route answers `403` with `denied`.
 
 A route of an optional capability first answers `404` when its capability is off. The places admin

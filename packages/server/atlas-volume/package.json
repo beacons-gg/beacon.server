@@ -22,15 +22,15 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@beaconsgg/geo": "^1.9.0",
-    "@beaconsgg/identity": "^1.9.0",
+    "@beaconsgg/geo": "^1.11.0",
+    "@beaconsgg/identity": "^1.11.0",
     "@beaconsgg/place-taxonomy": "workspace:*",
-    "@beaconsgg/protocol-types": "^1.9.0",
+    "@beaconsgg/protocol-types": "^1.11.0",
     "yauzl": "catalog:"
   },
   "devDependencies": {
-    "@beaconsgg/tsconfig": "^1.9.0",
-    "@beaconsgg/vitest-config": "^1.9.0",
+    "@beaconsgg/tsconfig": "^1.11.0",
+    "@beaconsgg/vitest-config": "^1.11.0",
     "@types/node": "catalog:",
     "@types/yauzl": "catalog:",
     "@vitest/coverage-v8": "catalog:",

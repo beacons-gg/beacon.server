@@ -31,6 +31,7 @@ import {
 import { badRequest, refusal, writeLocked } from "../common/capability-http";
 import type { DeviceRevocations } from "../common/signed-request-gate";
 import { SIGNED_REQUEST_WINDOW_MS } from "../common/signed-request";
+import { isThisServer, notForThisServer } from "../common/this-server";
 import type { ServerConfig } from "../config";
 import type { StorageRoom } from "../media/storage-limit";
 import { liveView } from "../settings/live-config";
@@ -141,13 +142,11 @@ export class AppDataService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Refuse a request made out to another server. An envelope doesn't say which server it is for, so
-   * without this a dishonest server could pass on a deletion it received.
+   * Refuse a request made out to another server. An app data op names its server in its params, since
+   * it came before the envelope's own `host`.
    */
   assertHost(host: string): void {
-    if (host.toLowerCase() !== this.cfg.host.toLowerCase()) {
-      badRequest(`this request is for ${host}, and this server is ${this.cfg.host}`);
-    }
+    if (!isThisServer(host, this.cfg)) badRequest(notForThisServer(host, this.cfg));
   }
 
   /** Describe the saves of one game, or only those in `names`. Reads no body. */

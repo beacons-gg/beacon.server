@@ -37,7 +37,7 @@ export class AdminGate {
   /** The gate itself: absent surface → signed + admitted by the shared bracket → allowlisted. */
   verify(body: unknown, op: string): { actor: DidKey; env: OpEnvelope } {
     this.assertEnabled();
-    const verified = this.signed.verify(body, op);
+    const verified = this.signed.verifyAdmin(body, op);
     if (!this.admins.includes(verified.actor)) {
       throw new HttpException(
         { ok: false, error: "denied", message: "not an admin" },

@@ -7,6 +7,7 @@ import { acceptedMarkers } from "@beaconsgg/policy-engine";
 import {
   ACCESS_MARKER,
   APP_DATA_CAPABILITY,
+  ENVELOPE_HOST_MARKER,
   gameSlugSchema,
   MAX_APP_DATA_BYTES,
   MAX_GAME_SLUG_LEN,
@@ -25,11 +26,21 @@ export const MAX_ABOUT_LENGTH = 8192;
 /** The most days a server can be told to keep app data nobody uses: 100 years. */
 export const MAX_APP_DATA_RETENTION_DAYS = 36_500;
 
+/**
+ * Which signed requests have to name this server in the envelope's `host`
+ * (`BEACON_REQUIRE_HOST`): none, the admin surface's, or every one. A request that names another
+ * server is refused at each of them.
+ */
+export const REQUIRE_HOST = ["off", "admin", "all"] as const;
+export type RequireHost = (typeof REQUIRE_HOST)[number];
+
 export interface ServerConfig {
   /** Listen port (1..65535). */
   port: number;
   /** Host used in minted `unique@host` room ids. */
   host: string;
+  /** Which signed requests have to name this server (`BEACON_REQUIRE_HOST`). */
+  requireHost: RequireHost;
   /** HTTP origin clients use for REST + the socket.io live channel. */
   publicUrl: string;
   /** Geohash coverage prefixes advertised in the descriptor (`[""]` = covers all cells). */
@@ -542,6 +553,7 @@ function missingDatabaseUrl(dbPath: string | undefined): string {
  * - `BEACON_NAME` (default "Beacon Dev Server").
  * - `BEACON_VERSION` (default "0.0.1") — server software version in the descriptor. -
  *   `BEACON_ACCESS_LEVEL` (`open` | `request` | `private`, default "open"; who may write).
+ * - `BEACON_REQUIRE_HOST` (`off` | `admin` | `all`; which signed requests have to name this server).
  * - `BEACON_DESCRIPTION` (optional operator blurb, ≤280 chars).
  * - `BEACON_CONTACT` (optional operator contact — email / URL, ≤200 chars).
  * - `BEACON_MNEMONIC` (optional BIP39 phrase to stabilize server identity; env provider).
@@ -581,6 +593,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (!accessLevel.success) {
     throw new Error(
       `Invalid BEACON_ACCESS_LEVEL: ${JSON.stringify(env["BEACON_ACCESS_LEVEL"])} (must be open | request | private)`,
+    );
+  }
+
+  const requireHostSetting = env["BEACON_REQUIRE_HOST"]?.trim() || "off";
+  const requireHost = REQUIRE_HOST.find((level) => level === requireHostSetting);
+  if (requireHost === undefined) {
+    throw new Error(
+      `Invalid BEACON_REQUIRE_HOST: ${JSON.stringify(requireHostSetting)} (must be ${REQUIRE_HOST.join(" | ")})`,
     );
   }
 
@@ -630,6 +650,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const config: ServerConfig = {
     port,
     host,
+    requireHost,
     publicUrl: env["BEACON_PUBLIC_URL"] ?? `http://localhost:${port}`,
     coverage: coverage.length > 0 ? coverage : [""], // [""] covers all cells (dev)
     name: env["BEACON_NAME"] ?? "Beacon Dev Server",
@@ -817,6 +838,8 @@ export function deriveCapabilities(c: CapabilityInputs): string[] {
     ...ENGINE_MARKERS,
     // This build enforces `accessLevel` and takes the `access.*` ops, at every level.
     ACCESS_MARKER,
+    // This build takes an envelope's `host`, always, and refuses one that names another server.
+    ENVELOPE_HOST_MARKER,
     // This build serves a news feed at `GET /server/news`, always: a server with no posts serves
     // an empty one.
     NEWS_MARKER,

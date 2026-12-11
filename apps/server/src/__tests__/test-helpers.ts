@@ -10,6 +10,7 @@ import { MemberList } from "../common/member-list";
 import { SignedRequestGate } from "../common/signed-request-gate";
 import { DidBudgets } from "../common/did-budgets";
 import { NonceService } from "../common/nonce.service";
+import type { ServerConfig } from "../config";
 import type { MediaBlobStore } from "../media/media-blob";
 import type { StorageRoom } from "../media/storage-limit";
 import { PlacesAdminService } from "../places/admin.service";
@@ -190,6 +191,12 @@ export function testMemberList(
   return new MemberList(new MemoryAccessStore(), config, admins);
 }
 
+/** The server a suite's requests are for, taking those that name none as a server does by default. */
+export const TEST_SERVER: Pick<ServerConfig, "host" | "requireHost"> = {
+  host: "beacon.example",
+  requireHost: "off",
+};
+
 /**
  * A {@link SignedRequestGate} for a test: nobody blocked and nothing revoked by default, which is what
  * a suite that isn't about admission should be holding. `revokedDevices` takes device DIDs, since
@@ -200,7 +207,12 @@ export function testMemberList(
  * end to end in `signed-request-gate.test.ts`, which is where that belongs.
  */
 export function testSignedRequestGate(
-  opts: { blocklist?: SenderBlocklist; revokedDevices?: string[]; members?: MemberList } = {},
+  opts: {
+    blocklist?: SenderBlocklist;
+    revokedDevices?: string[];
+    members?: MemberList;
+    server?: Partial<typeof TEST_SERVER>;
+  } = {},
 ): SignedRequestGate {
   const revoked = opts.revokedDevices ?? [];
   // `testBlocklist()` by default, so an ambient `BEACON_BLOCKLIST` cannot reach a suite that never
@@ -209,6 +221,7 @@ export function testSignedRequestGate(
     opts.blocklist ?? testBlocklist(),
     { isRevoked: (_account, device) => revoked.includes(device) },
     opts.members ?? testMemberList(),
+    { ...TEST_SERVER, ...opts.server },
   );
 }
 

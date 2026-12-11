@@ -308,6 +308,28 @@ describe("POST /profiles: a profile a newer app published", () => {
   });
 });
 
+describe("POST /profiles: text Postgres can't store", () => {
+  const svc = new ProfilesService(testBlocklist());
+  const signed = (displayName: string) =>
+    buildProfile(createAccount(), { version: 1, devices: [], displayName });
+
+  it.each([
+    ["a NUL", "a\u0000b"],
+    ["a NUL behind a backslash", "a\\\u0000"],
+    ["half a surrogate pair", "a\ud83d"],
+  ])("refuses %s as invalid", async (_case, name) => {
+    expect(await svc.publish(signed(name))).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it.each([
+    ["an emoji", "fox 🦊"],
+    ["a backslash before the same letters", "a\\u0000 \\ud83d"],
+    ["another control character", "a\tb"],
+  ])("takes %s", async (_case, name) => {
+    expect(await svc.publish(signed(name))).toMatchObject({ ok: true });
+  });
+});
+
 describe("POST /profiles: the size cap", () => {
   /** A signed profile of exactly `bytes`, padded with `pad` in a field this build does not know. */
   function signedOfSize(bytes: number, pad = "x") {
@@ -504,5 +526,206 @@ describe("POST /profiles/remove (doc/spec/identity.md §6.3)", () => {
     expect(restarted.get(account.did)).toBeUndefined();
     expect(restarted.isRevoked(account.did, phone.did)).toBe(true);
     expect(await store.count()).toBe(0);
+  });
+});
+
+describe("a profile write the database refused", () => {
+  /**
+   * A store over `held` whose next `put`s fail, or every one for an account in `refused`, and a
+   * registry over it that has read it. `before` runs ahead of each `put`.
+   */
+  async function broken(held = memoryProfiles(), blocked: DidKey[] = []) {
+    let failures = 0;
+    const refused = new Set<DidKey>();
+    const hooks: { before?: () => void | Promise<void> } = {};
+    const store: ProfileStore = {
+      ...held,
+      put: async (record) => {
+        await hooks.before?.();
+        if (refused.has(record.id) || failures-- > 0) throw new Error("the database is away");
+        await held.put(record);
+      },
+    };
+    const cfg = { writeLocked: false };
+    const blocklist = testBlocklist(blocked);
+    const svc = new ProfilesService(blocklist, store, cfg);
+    await svc.onModuleInit();
+    await svc.onModuleDestroy(); // the rounds run by hand here
+    const restarted = async (): Promise<ProfilesService> => {
+      const again = new ProfilesService(testBlocklist(), held);
+      await again.onModuleInit();
+      await again.onModuleDestroy();
+      return again;
+    };
+    const fail = (times: number) => (failures = times);
+    return { svc, cfg, blocklist, refused, hooks, restarted, fail };
+  }
+
+  /** An account, its lost phone, and its profile at v1 and, with the phone revoked, at v2. */
+  function player() {
+    const [account, phone] = [createAccount(), createDevice()];
+    const devices = [{ did: phone.did, auth: authorizeDevice(account, phone.did) }];
+    return {
+      account,
+      phone,
+      v1: buildProfile(account, { version: 1, devices }),
+      v2: buildProfile(account, { version: 2, devices: [], revoked: [phone.did] }),
+    };
+  }
+
+  it("is made again when the player sends the same profile again", async () => {
+    const { account, phone, v1, v2 } = player();
+    const { svc, restarted, fail } = await broken();
+    await svc.publish(v1);
+    fail(2);
+    await expect(svc.publish(v2)).rejects.toThrow("the database is away");
+    // Enforced from the first try on, and still an error while the database is away.
+    expect(svc.isRevoked(account.did, phone.did)).toBe(true);
+    await expect(svc.publish(v2)).rejects.toThrow("the database is away");
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(false);
+
+    expect(await svc.publish(v2)).toMatchObject({ ok: true });
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
+    // Saved now, so the same profile is the stale one it always was.
+    expect(await svc.publish(v2)).toEqual({ ok: false, error: "stale", version: 2 });
+  });
+
+  it("does not take another profile of the same version for a retry", async () => {
+    const { account, v1, v2 } = player();
+    const { svc, restarted, fail } = await broken();
+    await svc.publish(v1);
+    fail(1);
+    await expect(svc.publish(v2)).rejects.toThrow();
+    const other = buildProfile(account, { version: 2, devices: [], displayName: "Other" });
+    expect(await svc.publish(other)).toEqual({ ok: false, error: "stale", version: 2 });
+    expect((await restarted()).get(account.did)).toEqual(v1);
+  });
+
+  it("is made again when the player sends the same removal again", async () => {
+    const { account, v1 } = player();
+    const { svc, restarted, fail } = await broken();
+    await svc.publish(v1);
+    const removal = buildProfileRemoval(account, { version: 2, host: HOST });
+    fail(1);
+    await expect(svc.remove(removal, HOST)).rejects.toThrow("the database is away");
+    expect((await restarted()).get(account.did)).toEqual(v1);
+
+    expect(await svc.remove(removal, HOST)).toMatchObject({ ok: true, version: 2 });
+    expect((await restarted()).get(account.did)).toBeUndefined();
+  });
+
+  it("is made again when a blocked account sends the same revocation again", async () => {
+    const { account, phone, v1, v2 } = player();
+    const held = memoryProfiles();
+    await new ProfilesService(testBlocklist(), held).publish(v1);
+    const { svc, restarted, fail } = await broken(held, [account.did]);
+    fail(1);
+    await expect(svc.publish(v2)).rejects.toThrow("the database is away");
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(false);
+
+    expect(await svc.publish(v2)).toEqual({ ok: false, error: "denied" });
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
+  });
+
+  it("is made again after a wait, without the player, and not while the server is locked", async () => {
+    const { account, phone, v1, v2 } = player();
+    const { svc, cfg, restarted, fail } = await broken();
+    await svc.publish(v1);
+    fail(2);
+    await expect(svc.publish(v2)).rejects.toThrow();
+    await svc.saveAgain(); // still away: the record waits for the next round
+    cfg.writeLocked = true;
+    await svc.saveAgain();
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(false);
+
+    cfg.writeLocked = false;
+    await svc.saveAgain();
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
+  });
+
+  it("is made again in the same round as a record that keeps failing", async () => {
+    const stuck = player();
+    const { account, phone, v2 } = player();
+    const { svc, refused, restarted, fail } = await broken();
+    refused.add(stuck.account.did);
+    await expect(svc.publish(stuck.v1)).rejects.toThrow();
+    fail(1);
+    await expect(svc.publish(v2)).rejects.toThrow();
+    await svc.saveAgain();
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
+  });
+
+  it("stops in the middle of a round when the server is locked", async () => {
+    const [first, second] = [player(), player()];
+    const { svc, cfg, hooks, restarted, fail } = await broken();
+    fail(2);
+    await expect(svc.publish(first.v1)).rejects.toThrow();
+    await expect(svc.publish(second.v1)).rejects.toThrow();
+    hooks.before = () => {
+      cfg.writeLocked = true;
+    };
+    await svc.saveAgain();
+    const again = await restarted();
+    expect(again.get(first.account.did)).toEqual(first.v1);
+    expect(again.get(second.account.did)).toBeUndefined();
+  });
+
+  it("is made once more when the server stops, after the round that is running", async () => {
+    const [first, second] = [player(), player()];
+    const { svc, hooks, restarted, fail } = await broken();
+    fail(1);
+    await expect(svc.publish(first.v2)).rejects.toThrow();
+    const gate = makeGate();
+    hooks.before = () => gate.promise;
+    const round = svc.saveAgain();
+    await flush();
+    delete hooks.before;
+    fail(1);
+    await expect(svc.publish(second.v2)).rejects.toThrow();
+    const stopped = svc.onModuleDestroy();
+    gate.resolve();
+    await Promise.all([round, stopped]);
+    const again = await restarted();
+    for (const { account, phone } of [first, second]) {
+      expect(again.isRevoked(account.did, phone.did)).toBe(true);
+    }
+  });
+
+  it("is made for every account when the server stops, however many there are", async () => {
+    const players = Array.from({ length: 60 }, player);
+    const { svc, restarted, fail } = await broken();
+    fail(players.length);
+    for (const { v2 } of players) await expect(svc.publish(v2)).rejects.toThrow();
+    await svc.onModuleDestroy();
+    const again = await restarted();
+    expect(players.every(({ account, phone }) => again.isRevoked(account.did, phone.did))).toBe(
+      true,
+    );
+  });
+
+  it("is made again when it fails while the server stops", async () => {
+    const { account, phone, v2 } = player();
+    const { svc, hooks, restarted, fail } = await broken();
+    const gate = makeGate();
+    hooks.before = () => gate.promise;
+    fail(1);
+    const published = svc.publish(v2).catch((err: unknown) => err);
+    await flush();
+    const stopped = svc.onModuleDestroy();
+    gate.resolve();
+    expect(await published).toBeInstanceOf(Error);
+    await stopped;
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
+  });
+
+  it("stays denied for an account blocked since, and is saved all the same", async () => {
+    const { account, phone, v1, v2 } = player();
+    const { svc, blocklist, restarted, fail } = await broken();
+    await svc.publish(v1);
+    fail(1);
+    await expect(svc.publish(v2)).rejects.toThrow();
+    await blocklist.add({ did: account.did, addedBy: "admin", addedAt: ISSUED });
+    expect(await svc.publish(v2)).toEqual({ ok: false, error: "denied" });
+    expect((await restarted()).isRevoked(account.did, phone.did)).toBe(true);
   });
 });

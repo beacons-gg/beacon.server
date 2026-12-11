@@ -25,6 +25,7 @@ import {
   rejectedWith,
   testBlocklist,
   testGameGate,
+  TEST_SERVER,
   testSignedRequestGate,
   TEST_GAME,
 } from "./test-helpers";
@@ -147,7 +148,7 @@ function controllerFor(
   revokedDevices: string[] = [],
 ): RoomsController {
   const signed = testSignedRequestGate({ blocklist: testBlocklist(denied), revokedDevices });
-  return new RoomsController(rooms, signed, games, budgets);
+  return new RoomsController(rooms, signed, games, budgets, TEST_SERVER);
 }
 
 /** The HTTP status an HttpException-throwing call rejects with (fails if it resolves or throws otherwise). */
@@ -591,6 +592,23 @@ describe("RoomsController.op: the boundary stays op-agnostic (room-operation.md 
     await expect(controllerFor(okOps()).op(REACT_ROOM, reactEnv())).resolves.toMatchObject({
       ok: true,
     });
+  });
+
+  it("refuses a `host` that isn't this server's, and takes its own", async () => {
+    const sent = (host: string): OpEnvelope =>
+      signOpWithWallet(createWallet(), {
+        op: "react",
+        room: REACT_ROOM,
+        host,
+        nonce: ulid(),
+        game: TEST_GAME,
+        params: { target: ulid(), kind: "love" },
+      });
+    const controller = controllerFor(okOps());
+    expect(await rejectStatus(controller.op(REACT_ROOM, sent("other.example")))).toBe(
+      HttpStatus.BAD_REQUEST,
+    );
+    expect(await controller.op(REACT_ROOM, sent(TEST_SERVER.host))).toMatchObject({ ok: true });
   });
 
   it("refuses an op this route does not take as 400 invalid at the door, like every signed route", async () => {

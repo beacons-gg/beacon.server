@@ -42,9 +42,9 @@
     "gate": "pnpm exec beacon-check-coverage-tasks && pnpm exec beacon-check-tier-gate && pnpm run check:copy && pnpm run check:refs && turbo run build typecheck && turbo run test:coverage && pnpm run lint && pnpm run format:check"
   },
   "devDependencies": {
-    "@beaconsgg/eslint-config": "^1.9.0",
-    "@beaconsgg/prettier-config": "^1.9.0",
-    "@beaconsgg/vitest-config": "^1.9.0",
+    "@beaconsgg/eslint-config": "^1.11.0",
+    "@beaconsgg/prettier-config": "^1.11.0",
+    "@beaconsgg/vitest-config": "^1.11.0",
     "eslint": "catalog:",
     "prettier": "catalog:",
     "turbo": "catalog:",

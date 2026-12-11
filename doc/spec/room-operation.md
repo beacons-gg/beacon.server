@@ -66,6 +66,34 @@ valid authorization of `device` by `actor`. The server otherwise trusts the para
 `actor`, the account, and never to the device key. The envelope is strict, so a top-level key this
 server doesn't know is refused by name instead of being signed silently.
 
+### 3.1 The server a request is for
+
+A signed request is for one server (beacon.core `doc/spec/identity.md` §5.4). A room op names the
+server in its `room`, and an app data op has `host` in its params. Every other envelope names the
+server in its own `host`. The descriptor lists `envelope:host`, so a client knows this server takes
+the field. A published profile isn't an envelope: the player signs one copy for every server, so the
+profile names none and this section leaves `POST /profiles` alone.
+
+- A `host` that isn't this server's is refused `400` `invalid` on every route that takes an envelope.
+  The comparison ignores case.
+- A request that names no server is taken by default, since an app from before client SDK 1.11 sends
+  no `host`. `BEACON_REQUIRE_HOST` changes that:
+
+| Value   | An envelope that names no server                               |
+| ------- | -------------------------------------------------------------- |
+| `off`   | is taken. This is the default                                  |
+| `admin` | is refused `400` `invalid` on the admin routes                 |
+| `all`   | is refused `400` `invalid` on every route that takes envelopes |
+
+Two things to check before you turn the setting on:
+
+- **Clients call the server by its own name.** A client names a server only when the descriptor's
+  `host` is the address it calls. `BEACON_HOST` sets that name. A restored server has the name in its
+  backup instead, so leave the setting `off` until the domain points at it (`doc/deploy.md`). At any
+  other address the operator console can't reach the admin routes, the unlock included.
+- **The apps are up to date.** `admin` needs an operator console on client SDK 1.11 or later, and
+  `all` needs that of every game.
+
 ## 4. The room
 
 A custodied room as the server holds it:

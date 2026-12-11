@@ -25,6 +25,7 @@ import { ulid } from "ulid";
 import { KeyedMutex } from "@beaconsgg/server-runtime";
 import { badRequest, conflict, rateLimited } from "../common/capability-http";
 import { cursorParam, encodeCursor } from "../common/keyset-cursor";
+import { isThisServer } from "../common/this-server";
 import type { ServerConfig } from "../config";
 import { liveView } from "../settings/live-config";
 import type { MediaRecord } from "../stores/media-store";
@@ -369,7 +370,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   private normalize(target: ReportTarget): StoredReportTarget {
     if (target.type !== "room" && target.type !== "item") return { ...target };
     const { unique, host } = parseGlobalId(target.room);
-    if (host.toLowerCase() !== this.cfg.host.toLowerCase()) {
+    if (!isThisServer(host, this.cfg)) {
       badRequest(`the room ${target.room} is not on this server`);
     }
     return target.type === "room"

@@ -184,6 +184,7 @@ const PROBES = [
   "false",
   "request", // accessLevel is an enum whose default is "open"
   "s3", // mediaBackend is an enum whose default is "fs"
+  "all", // requireHost is an enum whose default is "off"
   "https://probe.example.com",
   "image/gif",
   "u4pruy",

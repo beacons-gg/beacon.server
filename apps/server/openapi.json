@@ -433,7 +433,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A policy rule is invalid, the provenance of the room or of a seeded item does not verify, or the starting state is out of range (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A policy rule is invalid, the provenance of the room or of a seeded item does not verify, or the starting state is out of range (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -620,7 +620,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `room` does not match the URL (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `room` does not match the URL (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -762,7 +762,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The scout's provenance does not verify, or its lifetime is out of range (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The scout's provenance does not verify, or its lifetime is out of range (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1092,7 +1092,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1224,7 +1224,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1339,7 +1339,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1466,7 +1466,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The bytes do not match the declared size (`invalid`) or the signed hash (`hashMismatch`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The bytes do not match the declared size (`invalid`) or the signed hash (`hashMismatch`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1600,7 +1600,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `host` in the params is another server (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1703,7 +1703,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `host` in the params is another server (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1818,7 +1818,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server, or the header or the body does not verify (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `host` in the params is another server, or the header or the body does not verify (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1935,7 +1935,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server, or the account did not sign the list for this game (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server, or the account did not sign the list for this game (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2052,7 +2052,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The envelope's `host` is another server (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `host` in the params is another server (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2496,7 +2496,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The source is a living input (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The source is a living input (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2611,7 +2611,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2723,7 +2723,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2835,7 +2835,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The collection is empty or refused (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The collection is empty or refused (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2950,7 +2950,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The category pair is not curated (`invalidPair`), the place is unknown (`unknownPlace`), or the media is not stored here (`unknownMedia`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The category pair is not curated (`invalidPair`), the place is unknown (`unknownPlace`), or the media is not stored here (`unknownMedia`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3075,7 +3075,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3193,7 +3193,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3305,7 +3305,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The place the proposal improves has retired (`unknownPlace`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The place the proposal improves has retired (`unknownPlace`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3420,7 +3420,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3535,7 +3535,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The edit sets and clears nothing (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The edit sets and clears nothing (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3652,7 +3652,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3763,7 +3763,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3893,7 +3893,7 @@
             }
           },
           "400": {
-            "description": "The envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `x-beacon-op` header is missing or unreadable, the archive does not match the attested hash and size, or the archive is not a readable volume (`invalid`).",
+            "description": "The envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `x-beacon-op` header is missing or unreadable, the archive does not match the attested hash and size, or the archive is not a readable volume (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3991,7 +3991,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The volume is unreachable, unsigned or malformed (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The volume is unreachable, unsigned or malformed (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4102,7 +4102,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The publisher does not match the manifest or the pin, or the volume is unreadable (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The publisher does not match the manifest or the pin, or the volume is unreadable (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4217,7 +4217,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The volume is unreachable, unsigned or malformed (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The volume is unreachable, unsigned or malformed (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4328,7 +4328,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4435,7 +4435,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4549,7 +4549,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4658,7 +4658,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4748,7 +4748,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4848,7 +4848,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4953,7 +4953,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The room is on another host, or the server holds no such room, item, media file or scout (`invalid`). A player needs no profile here.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The room is on another host, or the server holds no such room, item, media file or scout (`invalid`). A player needs no profile here.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5071,7 +5071,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The cursor isn't one this server issued (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The cursor isn't one this server issued (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5176,7 +5176,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5285,7 +5285,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The endpoint is not allowed (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The endpoint is not allowed (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5385,7 +5385,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5482,7 +5482,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The prefix holds no readable manifest, or the endpoint is not allowed (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The prefix holds no readable manifest, or the endpoint is not allowed (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5591,7 +5591,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The server would not restore the backup, for the reason inspect gives (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The server would not restore the backup, for the reason inspect gives (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5703,7 +5703,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5818,7 +5818,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A news post shows the image; the message names the post (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A news post shows the image; the message names the post (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5921,7 +5921,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `cursor` is invalid (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The `cursor` is invalid (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6021,7 +6021,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6132,7 +6132,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The DID is on `BEACON_ADMINS` (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The DID is on `BEACON_ADMINS` (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6246,7 +6246,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6363,7 +6363,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6478,7 +6478,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6589,7 +6589,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6704,7 +6704,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The account has no pending request (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The account has no pending request (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6819,7 +6819,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6934,7 +6934,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7052,7 +7052,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7164,7 +7164,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The body shows too many images or names an image while media is off, or a hash it names is not an image the media store holds (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The body shows too many images or names an image while media is off, or a hash it names is not an image the media store holds (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7279,7 +7279,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. No post has the `id`, or the body's images are refused as on `admin.news.post` (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. No post has the `id`, or the body's images are refused as on `admin.news.post` (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7393,7 +7393,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7514,7 +7514,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The cursor isn't one this server issued, or the room is on another host (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The cursor isn't one this server issued, or the room is on another host (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7626,7 +7626,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The action doesn't fit the outcome and the target, or the room is on another host (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. The action doesn't fit the outcome and the target, or the room is on another host (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7729,7 +7729,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7826,7 +7826,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A key is not writable, or a value or the combination is refused (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A key is not writable, or a value or the combination is refused (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7926,7 +7926,7 @@
             }
           },
           "400": {
-            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A key is not an editable setting (`invalid`).",
+            "description": "The body is not JSON, the envelope or its params are malformed, or the op is not one this route takes (`invalid`); `fields` names the keys this server does not know when those are the only problem. A `host` that is another server answers `invalid` too, as does a missing one on a server that requires it. An `issuedAt` more than five minutes from the server's clock answers `clockSkew`. A key is not an editable setting (`invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12140,6 +12140,11 @@
           "room": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]+@[A-Za-z0-9.:-]+$"
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 261
           },
           "actor": {
             "type": "string",

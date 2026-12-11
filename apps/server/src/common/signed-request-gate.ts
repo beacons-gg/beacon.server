@@ -1,8 +1,11 @@
 import type { DidKey, OpEnvelope } from "@beaconsgg/protocol-types";
 import { HttpException, HttpStatus, Inject, Injectable } from "@nestjs/common";
+import type { ServerConfig } from "../config";
+import { SERVER_CONFIG } from "../settings/live-config";
 import { BLOCKED_MESSAGE, SenderBlocklist } from "./blocklist";
 import { MemberList } from "./member-list";
 import { verifySignedRequest } from "./signed-request";
+import { isThisServer, notForThisServer } from "./this-server";
 
 /** DI token for the device-revocation source (the published-profile registry in production). */
 export const DEVICE_REVOCATIONS = "DEVICE_REVOCATIONS";
@@ -34,8 +37,8 @@ export type SignedRequestCheck =
     };
 
 /**
- * The one bracket every signed request passes through: parse → op name → verify → freshness →
- * **the two consults that are true of every surface**.
+ * The one bracket every signed request passes through: parse → op name → verify → freshness → the
+ * server the request is for → **the two consults that are true of every surface**.
  *
  * "Every" is now literal rather than aspirational: room placement and the scout relay were the last
  * two paths that opened their own envelopes, and both route through here. `verifySignedRequest` has
@@ -85,13 +88,14 @@ export class SignedRequestGate {
     private readonly blocklist: SenderBlocklist,
     @Inject(DEVICE_REVOCATIONS) private readonly revocations: DeviceRevocations,
     private readonly members: MemberList,
+    @Inject(SERVER_CONFIG) private readonly config: Pick<ServerConfig, "host" | "requireHost">,
   ) {}
 
   /**
-   * The verdict: verify a signed request, then refuse it if the operator blocked the actor or the
-   * actor revoked the device. Returns the cryptographic `actor` and the envelope; the caller owns
-   * everything after — its own capability flag, its params, its budget, and (for game content) the
-   * app gate.
+   * The verdict: verify a signed request, then refuse it if it is for another server, the operator
+   * blocked the actor or the actor revoked the device. Returns the cryptographic `actor` and the
+   * envelope; the caller owns everything after — its own capability flag, its params, its budget, and
+   * (for game content) the app gate.
    *
    * Non-throwing, because one signed surface is not an HTTP route: `mailbox:subscribe` arrives over
    * the WS gateway and answers in an ack. {@link verify} is the throwing form the routes use. Same
@@ -104,10 +108,16 @@ export class SignedRequestGate {
   private decide(
     body: unknown,
     op: string | readonly string[],
-    { refuseBlocked }: { refuseBlocked: boolean },
+    { refuseBlocked, admin = false }: { refuseBlocked: boolean; admin?: boolean },
   ): SignedRequestCheck {
     const req = verifySignedRequest(body, op);
     if (!req.ok) return req;
+
+    // Before the consults: a request for another server says nothing to this one.
+    const misaddressed = this.misaddressed(req.env, admin);
+    if (misaddressed) {
+      return { ok: false, status: HttpStatus.BAD_REQUEST, error: "invalid", message: misaddressed };
+    }
 
     // Block before revocation, matching the order the engine runs. Not for the lookup it saves (the
     // consult is a Map read against an Ed25519 verify that has already happened), but so a blocked
@@ -146,9 +156,35 @@ export class SignedRequestGate {
     return { ok: true, actor: req.actor, env: req.env };
   }
 
+  /**
+   * Why a request's `host` keeps it out (beacon.core `doc/spec/identity.md` §5.4), or undefined when
+   * it doesn't. An envelope without one passes unless `BEACON_REQUIRE_HOST` covers it, since clients
+   * from before the field send none. An `appdata.*` op names its server in its params instead, and
+   * `AppDataService.assertHost` checks that.
+   */
+  private misaddressed(env: OpEnvelope, admin: boolean): string | undefined {
+    if (env.host !== undefined) {
+      return isThisServer(env.host, this.config)
+        ? undefined
+        : notForThisServer(env.host, this.config);
+    }
+    const { requireHost } = this.config;
+    const required = requireHost === "all" || (requireHost === "admin" && admin);
+    if (!required || env.op.startsWith("appdata.")) return undefined;
+    return (
+      "this server takes only requests that name it in `host`: update the app, or call the server " +
+      `at ${this.config.host}`
+    );
+  }
+
   /** The HTTP form, for the signed **routes** — {@link check}, with a refusal thrown as its status. */
   verify(body: unknown, op: string | readonly string[]): { actor: DidKey; env: OpEnvelope } {
     return this.admitted(this.check(body, op));
+  }
+
+  /** {@link verify} for the admin surface, which `BEACON_REQUIRE_HOST=admin` covers on its own. */
+  verifyAdmin(body: unknown, op: string): { actor: DidKey; env: OpEnvelope } {
+    return this.admitted(this.decide(body, op, { refuseBlocked: true, admin: true }));
   }
 
   /**
@@ -170,8 +206,8 @@ export class SignedRequestGate {
 
   /**
    * {@link verify} for a game **write**: it also refuses a non-member with `403 notMember` on a
-   * server whose `accessLevel` is `request` or `private` ({@link MemberList}). Reads, a profile
-   * publish and the admin surface call {@link verify}, since membership gates writes only.
+   * server whose `accessLevel` is `request` or `private` ({@link MemberList}). Reads call
+   * {@link verify} and the admin surface {@link verifyAdmin}, since membership gates writes only.
    *
    * Membership belongs to the actor alone, like the two consults above, so it runs right after them
    * and before the call site's game gate and budget: a non-member is not billed.

@@ -1,3 +1,4 @@
+import { ENVELOPE_HOST_MARKER } from "@beaconsgg/protocol-types";
 import { describe, expect, it } from "vitest";
 import { statusForError } from "../rooms/http-status";
 import { testConfig } from "./test-config";
@@ -54,6 +55,15 @@ describe("loadConfig", () => {
     // meant, and the operator would have no way to see it from the outside.
     expect(() => testConfig({ BEACON_GAMES: "Kites" })).toThrow(/BEACON_GAMES/);
     expect(() => testConfig({ BEACON_GAMES: "a:b" })).toThrow(/BEACON_GAMES/);
+  });
+
+  it("takes a signed request's `host` and says so, and requires one only when told to", () => {
+    expect(testConfig({}).capabilities).toContain(ENVELOPE_HOST_MARKER);
+    expect(testConfig({}).requireHost).toBe("off");
+    expect(testConfig({ BEACON_REQUIRE_HOST: "admin" }).requireHost).toBe("admin");
+    expect(testConfig({ BEACON_REQUIRE_HOST: " all " }).requireHost).toBe("all");
+    // A typo must not leave the operator thinking the rule is on.
+    expect(() => testConfig({ BEACON_REQUIRE_HOST: "true" })).toThrow(/BEACON_REQUIRE_HOST/);
   });
 
   it("parses BEACON_TRUST_PROXY into an Express trust-proxy value", () => {
